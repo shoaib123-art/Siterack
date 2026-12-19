@@ -11,6 +11,7 @@ import SectionBars from "@/components/home/SectionBars";
 import WeeklyLine from "@/components/home/WeeklyLine";
 import LastUpdates from "@/components/home/LastUpdates";
 import PortfolioDashboard from "@/components/desktop/PortfolioDashboard";
+import EmptyState from "@/components/ui/EmptyState";
 import { activities, lastUpdates, pinned, project, statusCounts, summary, weeklyProgress } from "@/data/mock";
 
 // Progress per work section = share of BOQ amount executed (S5.3 weighting).
@@ -22,7 +23,10 @@ function sectionProgress() {
     cur.earned += Math.min(a.done, a.boqQty) * a.rate;
     map.set(a.section, cur);
   }
-  return [...map.entries()].map(([name, v]) => ({ name, pct: (v.earned / v.amount) * 100 }));
+  return [...map.entries()].map(([name, v]) => ({
+    name,
+    pct: v.amount > 0 ? (v.earned / v.amount) * 100 : 0,
+  }));
 }
 
 function SectionTitle({ title, href }: { title: string; href?: string }) {
@@ -135,14 +139,34 @@ export default function HomePage() {
 
       {/* 6. Below the fold */}
       <SectionTitle title="Activity status" />
-      <Card className="p-5">
-        <DonutChart counts={statusCounts} />
-      </Card>
+      {activities.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="No activities yet"
+          description="Import your project BOQ to build the tracking sheet and progress charts."
+          actionLabel="Import BOQ"
+          actionHref="/more/boq-import"
+        />
+      ) : (
+        <Card className="p-5">
+          <DonutChart counts={statusCounts} />
+        </Card>
+      )}
 
       <SectionTitle title="Progress by section" />
-      <Card className="p-5">
-        <SectionBars sections={sectionProgress()} />
-      </Card>
+      {activities.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title="No work sections yet"
+          description="Section progress appears automatically once your BOQ is confirmed."
+          actionLabel="Open Progress"
+          actionHref="/progress"
+        />
+      ) : (
+        <Card className="p-5">
+          <SectionBars sections={sectionProgress()} />
+        </Card>
+      )}
 
       <SectionTitle title="Weekly progress" />
       <Card className="p-5">
@@ -150,9 +174,19 @@ export default function HomePage() {
       </Card>
 
       <SectionTitle title="Last updates" />
-      <Card className="p-5">
-        <LastUpdates items={lastUpdates} />
-      </Card>
+      {lastUpdates.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="No updates yet"
+          description="Submit your first Daily Progress Report to see site updates here."
+          actionLabel="Start Today’s DPR"
+          actionHref="/dpr"
+        />
+      ) : (
+        <Card className="p-5">
+          <LastUpdates items={lastUpdates} />
+        </Card>
+      )}
       </div>
     </>
   );

@@ -1,9 +1,11 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Plus, Users } from "lucide-react";
 import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import EmptyState from "@/components/ui/EmptyState";
 import Tag from "@/components/ui/Tag";
 import { initialTeam, type TeamMember } from "@/data/mock";
 
@@ -19,6 +21,7 @@ export default function TeamClient() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<TeamMember["role"]>("Site Inspector");
   const [toast, setToast] = useState("");
+  const [memberToToggle, setMemberToToggle] = useState<ManagedMember | null>(null);
 
   function handleInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -75,6 +78,13 @@ export default function TeamClient() {
 
       <Card className="p-6">
         <h2 className="mb-4 text-[18px] font-extrabold text-ink">Team Members ({members.length})</h2>
+        {members.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="No team members yet"
+            description="Invite your resident engineer or site inspector using the form above."
+          />
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-[14px]">
             <thead>
@@ -122,11 +132,15 @@ export default function TeamClient() {
                   <td className="py-3.5 pl-4 text-right">
                     <button
                       type="button"
-                      onClick={() =>
-                        setMembers((prev) =>
-                          prev.map((x) => (x.id === m.id ? { ...x, disabled: !x.disabled } : x)),
-                        )
-                      }
+                      onClick={() => {
+                        if (!m.disabled) {
+                          setMemberToToggle(m);
+                        } else {
+                          setMembers((prev) =>
+                            prev.map((x) => (x.id === m.id ? { ...x, disabled: false } : x)),
+                          );
+                        }
+                      }}
                       className="min-h-10 rounded-full bg-grey-soft px-4 text-[13px] font-bold text-ink"
                     >
                       {m.disabled ? "Enable" : "Disable"}
@@ -137,7 +151,27 @@ export default function TeamClient() {
             </tbody>
           </table>
         </div>
+        )}
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(memberToToggle)}
+        title="Disable user access?"
+        message={
+          memberToToggle
+            ? `${memberToToggle.name} will no longer be able to open projects until re-enabled.`
+            : ""
+        }
+        confirmLabel="Disable"
+        onCancel={() => setMemberToToggle(null)}
+        onConfirm={() => {
+          if (!memberToToggle) return;
+          setMembers((prev) =>
+            prev.map((x) => (x.id === memberToToggle.id ? { ...x, disabled: true } : x)),
+          );
+          setMemberToToggle(null);
+        }}
+      />
     </div>
   );
 }

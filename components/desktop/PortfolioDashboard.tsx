@@ -4,6 +4,7 @@ import { ArrowUpRight, Info, MapPin } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 import HatchedProgressBar from "@/components/ui/HatchedProgressBar";
 import StatusChip from "@/components/ui/StatusChip";
 import {
@@ -387,6 +388,18 @@ export default function PortfolioDashboard() {
           </div>
         </div>
 
+        {filteredProjects.length === 0 ? (
+          <EmptyState
+            icon={MapPin}
+            title="No projects match these filters"
+            description="Try clearing the district or status filter to see all active projects."
+            actionLabel="Reset filters"
+            onAction={() => {
+              setDistrictFilter("All");
+              setStatusFilter("All");
+            }}
+          />
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-[14px]">
             <thead>
@@ -429,6 +442,7 @@ export default function PortfolioDashboard() {
             </tbody>
           </table>
         </div>
+        )}
       </Card>
     </div>
   );

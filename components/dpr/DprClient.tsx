@@ -15,9 +15,12 @@ import SignaturePad from "@/components/dpr/SignaturePad";
 import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import EmptyState from "@/components/ui/EmptyState";
 import FilterChip from "@/components/ui/FilterChip";
 import PageHeader from "@/components/ui/PageHeader";
 import Tag from "@/components/ui/Tag";
+import UndoToast from "@/components/ui/UndoToast";
 import {
   activities as trackingActivities,
   initialDprActivities,
@@ -64,6 +67,8 @@ export default function DprClient() {
   const [notices, setNotices] = useState<DprNotice[]>(initialDprNotices);
   const [hasSignature, setHasSignature] = useState(false);
   const [toast, setToast] = useState("");
+  const [photoToDelete, setPhotoToDelete] = useState<DprPhoto | null>(null);
+  const [undoPhotos, setUndoPhotos] = useState<DprPhoto[] | null>(null);
 
   // Bottom sheets
   const [sheet, setSheet] = useState<
@@ -325,15 +330,18 @@ export default function DprClient() {
         <span>Checked in 08:42 · inside site geofence</span>
       </div>
 
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mb-4 rounded-2xl bg-ink px-4 py-3 text-[14px] font-bold text-white"
-        >
-          {toast}
-        </div>
-      )}
+      <UndoToast
+        message={toast}
+        onUndo={
+          undoPhotos
+            ? () => {
+                setPhotos(undoPhotos);
+                setToast("");
+                setUndoPhotos(null);
+              }
+            : undefined
+        }
+      />
 
       {/* 1. Auto-filled header */}
       <Card className="mb-5 p-4">
@@ -712,6 +720,15 @@ export default function DprClient() {
             </button>
           )}
         </div>
+        {photos.length === 0 ? (
+          <EmptyState
+            icon={Camera}
+            title="No site photos yet"
+            description="Take a geotagged photo to stamp GPS, date, and time into today’s DPR."
+            actionLabel={locked ? undefined : "Take photo"}
+            onAction={locked ? undefined : () => setSheet({ type: "addPhoto" })}
+          />
+        ) : (
         <div className="space-y-2.5">
           {photos.map((ph) => (
             <Card key={ph.id} className="flex items-start gap-3 p-3.5">
@@ -731,7 +748,7 @@ export default function DprClient() {
                 <button
                   type="button"
                   aria-label={`Remove photo ${ph.caption}`}
-                  onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
+                  onClick={() => setPhotoToDelete(ph)}
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted"
                 >
                   <Trash2 size={16} aria-hidden="true" />
@@ -740,6 +757,7 @@ export default function DprClient() {
             </Card>
           ))}
         </div>
+        )}
       </section>
 
       {/* 7. Tomorrow's plan */}
@@ -1045,6 +1063,30 @@ export default function DprClient() {
           </Button>
         </form>
       </BottomSheet>
+
+      <ConfirmDialog
+        open={Boolean(photoToDelete)}
+        title="Remove site photo?"
+        message={
+          photoToDelete
+            ? `Remove "${photoToDelete.caption}" from today’s DPR? You can undo for 5 seconds.`
+            : ""
+        }
+        confirmLabel="Remove"
+        onCancel={() => setPhotoToDelete(null)}
+        onConfirm={() => {
+          if (!photoToDelete) return;
+          const prev = photos;
+          setPhotos((list) => list.filter((p) => p.id !== photoToDelete.id));
+          setPhotoToDelete(null);
+          setUndoPhotos(prev);
+          setToast("Photo removed.");
+          setTimeout(() => {
+            setToast("");
+            setUndoPhotos(null);
+          }, 5000);
+        }}
+      />
     </>
   );
 }

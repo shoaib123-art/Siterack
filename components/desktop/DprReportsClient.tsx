@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import EmptyState from "@/components/ui/EmptyState";
 import Tag from "@/components/ui/Tag";
 import { dprReportsList, missingDprSites } from "@/data/mock";
 
@@ -89,6 +90,18 @@ export default function DprReportsClient() {
           </div>
         </div>
 
+        {filtered.length === 0 ? (
+          <EmptyState
+            icon={FileText}
+            title="No DPRs match these filters"
+            description="Reset the district or check-in filter to view all submitted daily reports."
+            actionLabel="Reset filters"
+            onAction={() => {
+              setDistrict("All");
+              setCheckinFilter("All");
+            }}
+          />
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-[14px]">
             <thead>
@@ -137,6 +150,7 @@ export default function DprReportsClient() {
             </tbody>
           </table>
         </div>
+        )}
       </Card>
     </div>
   );

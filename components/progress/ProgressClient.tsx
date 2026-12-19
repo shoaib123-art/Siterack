@@ -15,8 +15,10 @@ import { useMemo, useState } from "react";
 import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import CounterChip from "@/components/ui/CounterChip";
+import EmptyState from "@/components/ui/EmptyState";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusChip from "@/components/ui/StatusChip";
+import UndoToast from "@/components/ui/UndoToast";
 import { activities as initialActivities, TODAY, type Activity } from "@/data/mock";
 import { activityStatus, percentDone } from "@/lib/status";
 
@@ -56,6 +58,7 @@ export default function ProgressClient() {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [reorderMode, setReorderMode] = useState(false);
   const [toast, setToast] = useState("");
+  const [undoSnapshot, setUndoSnapshot] = useState<TrackRow[] | null>(null);
 
   // Active bottom sheet
   const [sheet, setSheet] = useState<
@@ -106,9 +109,13 @@ export default function ProgressClient() {
     return activeRows.filter((r) => r.status === filter);
   }, [activeRows, filter]);
 
-  function showToast(msg: string) {
+  function showToast(msg: string, snapshot?: TrackRow[]) {
     setToast(msg);
-    setTimeout(() => setToast(""), 3500);
+    setUndoSnapshot(snapshot ?? null);
+    setTimeout(() => {
+      setToast("");
+      setUndoSnapshot(null);
+    }, 5000);
   }
 
   function handleTodayChange(id: string, raw: string) {
@@ -217,18 +224,19 @@ export default function ProgressClient() {
       setSheetError("Activities with recorded progress cannot be deleted — type a reason to archive.");
       return;
     }
+    const previous = rows;
     if (hasProgress) {
       setRows((prev) =>
         prev.map((r) =>
           r.id === target.id ? { ...r, archived: true, archiveReason: archiveReason.trim() } : r,
         ),
       );
-      showToast(`Archived "${target.name}" (reason logged).`);
+      showToast(`Archived "${target.name}" (reason logged).`, previous);
     } else {
       setRows((prev) =>
         prev.filter((r) => r.id !== target.id).map((r, i) => ({ ...r, sno: i + 1 })),
       );
-      showToast(`Deleted "${target.name}".`);
+      showToast(`Deleted "${target.name}".`, previous);
     }
     setArchiveReason("");
     setSheetError("");
@@ -400,17 +408,32 @@ export default function ProgressClient() {
         </button>
       </div>
 
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mb-3 rounded-2xl bg-ink px-4 py-3 text-[14px] font-bold text-white"
-        >
-          {toast}
-        </div>
-      )}
+      <UndoToast
+        message={toast}
+        onUndo={
+          undoSnapshot
+            ? () => {
+                setRows(undoSnapshot);
+                setToast("");
+                setUndoSnapshot(null);
+              }
+            : undefined
+        }
+      />
 
-      {/* Tracking sheet table (exact columns from SPEC S5.3 — NO Balance column) */}
+      {activeRows.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title="No activities in tracking sheet"
+          description="Import a BOQ or add your first activity to start measuring daily site progress."
+          actionLabel="Add activity"
+          onAction={() => {
+            setSheetError("");
+            setSheet({ type: "add" });
+          }}
+        />
+      ) : (
+      /* Tracking sheet table (exact columns from SPEC S5.3 — NO Balance column) */
       <div className="overflow-hidden rounded-[24px] bg-white shadow-[0_8px_22px_rgba(214,128,60,0.13)]">
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Progress tracking sheet">
           <table className="w-full border-collapse text-[14px]">
@@ -541,6 +564,7 @@ export default function ProgressClient() {
           </table>
         </div>
       </div>
+      )}
 
       {/* Save today's quantities button (matches design/progress.png) + desktop export buttons */}
       <div className="mt-5 flex flex-wrap items-center justify-end gap-3">

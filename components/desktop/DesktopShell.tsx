@@ -18,6 +18,7 @@ import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import BottomBar from "@/components/ui/BottomBar";
 import Logo from "@/components/ui/Logo";
+import OfflineBanner from "@/components/ui/OfflineBanner";
 import { documents, portfolioProjects, project } from "@/data/mock";
 
 const MAIN_NAV = [
@@ -216,6 +217,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         <main className="px-5 pb-36 pt-6 lg:mx-auto lg:w-full lg:max-w-[1400px] lg:flex-1 lg:p-7">
+          <OfflineBanner />
           {children}
         </main>
       </div>

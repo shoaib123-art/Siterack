@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Upload } from "lucide-react";
 import { useState } from "react";
 import Button from "@/components/ui/Button";
@@ -36,9 +37,11 @@ export default function SettingsClient() {
         <div>
           <span className="mb-1.5 block text-[13px] font-bold text-muted">Organisation logo</span>
           <div className="flex items-center gap-4 rounded-2xl bg-cream p-4">
-            <img
+            <Image
               src="/icons/icon-192.png"
               alt="Organisation logo"
+              width={56}
+              height={56}
               className="h-14 w-14 rounded-2xl object-cover"
             />
             <div>
