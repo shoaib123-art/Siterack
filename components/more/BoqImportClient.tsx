@@ -9,7 +9,8 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import PageHeader from "@/components/ui/PageHeader";
@@ -19,20 +20,29 @@ import {
   mockBoqImportSourceTotal,
   type BoqReviewRow,
 } from "@/data/mock";
+import type { SectionCheck } from "@/lib/boq/excel-parser";
 
 type Step = "upload" | "review" | "confirmed";
 type FileKind = "Excel (.xlsx)" | "Text PDF" | "Scanned PDF" | "Photo of pages";
 
 export default function BoqImportClient() {
+  const { user, activeProjectId } = useProject();
   const [step, setStep] = useState<Step>("upload");
-  const [fileKind, setFileKind] = useState<FileKind>("Scanned PDF");
-  const [fileName, setFileName] = useState("boq-aramzi-package16-scanned.pdf");
+  const [fileKind, setFileKind] = useState<FileKind>("Excel (.xlsx)");
+  const [fileName, setFileName] = useState("sample-clean-boq.xlsx");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [rows, setRows] = useState<BoqReviewRow[]>(initialBoqImportRows);
+  const [sourceTotal, setSourceTotal] = useState<number>(mockBoqImportSourceTotal);
+  const [sectionChecks, setSectionChecks] = useState<SectionCheck[]>([]);
   const [activeRowId, setActiveRowId] = useState<string>(initialBoqImportRows[0]?.id ?? "");
+  const [savedRevision, setSavedRevision] = useState("Rev 3");
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
   const checks = useMemo(() => {
     const grandTotal = rows.reduce((s, r) => s + r.amount, 0);
-    const diff = Math.abs(grandTotal - mockBoqImportSourceTotal);
+    const diff = Math.abs(grandTotal - sourceTotal);
     const rowMismatches = rows.filter(
       (r) => Math.abs(r.qty * r.rate - r.amount) > 1,
     ).length;
@@ -42,13 +52,74 @@ export default function BoqImportClient() {
     );
     return {
       grandTotal,
-      sourceTotal: mockBoqImportSourceTotal,
+      sourceTotal,
       totalsMatch: diff < 1,
       diff,
       rowMismatches,
       doubtfulCount,
     };
-  }, [rows]);
+  }, [rows, sourceTotal]);
+
+  async function handleExtract() {
+    setErrorMsg("");
+    if (selectedFile && fileKind === "Excel (.xlsx)") {
+      setBusy(true);
+      try {
+        const fd = new FormData();
+        fd.append("file", selectedFile);
+        const res = await fetch("/api/boq/extract", { method: "POST", body: fd });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setErrorMsg(json.error ?? "Could not extract BOQ from Excel file.");
+          return;
+        }
+        if (!Array.isArray(json.rows) || json.rows.length === 0) {
+          setErrorMsg(json.warnings?.[0] ?? "No BOQ rows found in this spreadsheet.");
+          return;
+        }
+        setRows(json.rows);
+        setSourceTotal(json.sourceGrandTotal ?? json.extractedGrandTotal);
+        setSectionChecks(json.sectionChecks ?? []);
+        setActiveRowId(json.rows[0]?.id ?? "");
+        setStep("review");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    // Demo fallback when no file is picked
+    setStep("review");
+  }
+
+  async function handleConfirm() {
+    setErrorMsg("");
+    if (user && activeProjectId) {
+      setBusy(true);
+      try {
+        const res = await fetch("/api/boq/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            projectId: activeProjectId,
+            fileName,
+            sourceTotal,
+            rows,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setErrorMsg(json.error ?? "Could not save confirmed BOQ revision.");
+          return;
+        }
+        setSavedRevision(json.revision?.revision ?? "Rev 1");
+        setStep("confirmed");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    setStep("confirmed");
+  }
 
   function updateCell(
     id: string,
@@ -136,20 +207,40 @@ export default function BoqImportClient() {
               ))}
             </div>
 
-            <label className="mt-4 block">
-              <span className="mb-1.5 block text-[13px] font-bold text-muted">
-                Selected file (mock sample)
-              </span>
+            <div className="mt-4">
               <input
-                type="text"
-                value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
-                className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-4 text-[14px] font-bold text-ink"
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv,.pdf,image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setSelectedFile(f);
+                  if (f) setFileName(f.name);
+                  setErrorMsg("");
+                }}
+                className="sr-only"
+                aria-label="Choose BOQ file"
               />
-            </label>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex min-h-12 w-full items-center justify-between rounded-2xl bg-grey-soft/80 px-4 text-[14px] font-bold text-ink"
+              >
+                <span className="truncate">{selectedFile ? selectedFile.name : `Choose file (or use sample: ${fileName})`}</span>
+                <span className="ml-2 shrink-0 rounded-full bg-sand px-3 py-1 text-[12px] font-extrabold text-ink">
+                  Browse
+                </span>
+              </button>
+            </div>
 
-            <Button onClick={() => setStep("review")} className="mt-5 w-full">
-              Extract BOQ draft
+            {errorMsg && (
+              <p role="alert" className="mt-3 rounded-xl bg-st-critical p-3 text-[13px] font-bold text-ink">
+                {errorMsg}
+              </p>
+            )}
+
+            <Button onClick={handleExtract} disabled={busy} className="mt-5 w-full">
+              {busy ? "Extracting BOQ…" : "Extract BOQ draft"}
             </Button>
           </Card>
         </div>
@@ -214,8 +305,21 @@ export default function BoqImportClient() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-muted">Units normalised</dt>
-                <dd className="font-bold text-ink">M³ → cum (original kept)</dd>
+                <dd className="font-bold text-ink">cum / sqm / rft / kg / nos (original kept)</dd>
               </div>
+              {sectionChecks.length > 0 && (
+                <div className="border-t border-grey-soft pt-2">
+                  <p className="mb-1 text-[12px] font-bold text-muted">Section subtotals</p>
+                  {sectionChecks.map((sc) => (
+                    <div key={sc.section} className="flex justify-between text-[12px]">
+                      <span className="text-muted">{sc.section}</span>
+                      <span className={sc.matches ? "font-bold text-ink" : "font-bold text-deep-2"}>
+                        Rs {sc.extractedSubtotal.toLocaleString()} {sc.matches ? "✓" : "≠ source"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </dl>
             {checks.doubtfulCount > 0 && (
               <p className="mt-2.5 flex items-center gap-1.5 rounded-xl bg-st-delayed/60 px-3 py-2 text-[12px] font-bold text-ink">
@@ -327,12 +431,18 @@ export default function BoqImportClient() {
             </div>
           </Card>
 
+          {errorMsg && (
+            <p role="alert" className="rounded-xl bg-st-critical p-3 text-[13px] font-bold text-ink">
+              {errorMsg}
+            </p>
+          )}
+
           <div className="flex gap-3">
             <Button variant="white" onClick={() => setStep("upload")} className="flex-1">
               Back
             </Button>
-            <Button onClick={() => setStep("confirmed")} className="flex-[2]">
-              Confirm BOQ (Rev 3)
+            <Button onClick={handleConfirm} disabled={busy} className="flex-[2]">
+              {busy ? "Saving revision…" : "Confirm BOQ"}
             </Button>
           </div>
         </div>
@@ -344,7 +454,7 @@ export default function BoqImportClient() {
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-st-completed text-ink">
             <CheckCircle2 size={28} aria-hidden="true" />
           </div>
-          <h2 className="text-[20px] font-extrabold text-ink">BOQ Revision 3 confirmed</h2>
+          <h2 className="text-[20px] font-extrabold text-ink">BOQ {savedRevision} confirmed</h2>
           <p className="mt-1.5 text-[14px] text-muted">
             {rows.length} BOQ lines verified (Rs{" "}
             {checks.grandTotal.toLocaleString(undefined, { maximumFractionDigits: 0 })}). Ready for the tracking sheet.
