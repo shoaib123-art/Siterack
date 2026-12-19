@@ -19,6 +19,7 @@ import { useState, type ReactNode } from "react";
 import BottomBar from "@/components/ui/BottomBar";
 import Logo from "@/components/ui/Logo";
 import OfflineBanner from "@/components/ui/OfflineBanner";
+import { useProject } from "@/components/providers/ProjectProvider";
 import { documents, portfolioProjects, project } from "@/data/mock";
 
 const MAIN_NAV = [
@@ -67,8 +68,23 @@ const PAGE_TITLES: Record<string, string> = {
  */
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const [activeProjectId, setActiveProjectId] = useState(portfolioProjects[0].id);
+  const { user, projects: dbProjects, activeProjectId: dbProjectId, setActiveProjectId: setDbProjectId } =
+    useProject();
+  const [fallbackProjectId, setFallbackProjectId] = useState(portfolioProjects[0].id);
   const [search, setSearch] = useState("");
+
+  const usingRealProjects = Boolean(user && dbProjects.length > 0);
+  const activeProjectId = usingRealProjects ? (dbProjectId ?? dbProjects[0].id) : fallbackProjectId;
+  const displayName = user?.name ?? project.user.name;
+  const displayInitials = user
+    ? user.name
+        .split(" ")
+        .map((w) => w[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : project.user.initials;
+  const displayRole = user ? user.role.toUpperCase() : "Demo mode";
 
   const title =
     PAGE_TITLES[pathname] ??
@@ -138,15 +154,15 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <Link
-          href="/settings"
+          href={user ? "/settings" : "/login"}
           className="mt-4 flex items-center gap-3 rounded-2xl bg-cream p-3 transition-colors hover:bg-sand/50"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink text-[14px] font-extrabold text-white">
-            {project.user.initials}
+            {displayInitials}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-extrabold text-ink">{project.user.name}</p>
-            <p className="truncate text-[12px] text-muted">Admin / PM</p>
+            <p className="truncate text-[13px] font-extrabold text-ink">{displayName}</p>
+            <p className="truncate text-[12px] text-muted">{user ? displayRole : "Sign in →"}</p>
           </div>
         </Link>
       </aside>
@@ -161,14 +177,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <span className="sr-only">Switch project</span>
               <select
                 value={activeProjectId}
-                onChange={(e) => setActiveProjectId(e.target.value)}
+                onChange={(e) =>
+                  usingRealProjects ? setDbProjectId(e.target.value) : setFallbackProjectId(e.target.value)
+                }
                 className="min-h-11 max-w-[240px] truncate rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_14px_rgba(214,128,60,0.1)]"
               >
-                {portfolioProjects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
+                {usingRealProjects
+                  ? dbProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))
+                  : portfolioProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
               </select>
             </label>
           </div>
@@ -206,13 +230,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <Bell size={19} aria-hidden="true" />
             </button>
 
-            <span
-              role="img"
-              aria-label={project.user.name}
+            <Link
+              href={user ? "/more" : "/login"}
+              aria-label={user ? displayName : "Sign in"}
               className="flex h-11 w-11 items-center justify-center rounded-full bg-ink text-[14px] font-extrabold text-white"
             >
-              {project.user.initials}
-            </span>
+              {displayInitials}
+            </Link>
           </div>
         </header>
 

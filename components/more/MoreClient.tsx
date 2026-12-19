@@ -15,7 +15,9 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -48,10 +50,20 @@ function milestoneProgress(m: MockMilestone): { pct: number; status: Status; ove
 }
 
 export default function MoreClient() {
+  const router = useRouter();
+  const { user, projects: dbProjects, activeProjectId, setActiveProjectId, refresh, signOut } =
+    useProject();
   const [tab, setTab] = useState<MoreTab>("project");
   const [toast, setToast] = useState("");
 
-  // Project info state
+  // Create project sheet (for signed-in Admins)
+  const [createProjOpen, setCreateProjOpen] = useState(false);
+  const [newProjName, setNewProjName] = useState("");
+  const [newProjCode, setNewProjCode] = useState("");
+  const [newSiteName, setNewSiteName] = useState("Site 01");
+
+  // Project info state (+ siteId when backed by Supabase)
+  const [siteId, setSiteId] = useState<string | undefined>(undefined);
   const [info, setInfo] = useState(projectInfoDetails);
 
   // Milestones state
@@ -60,14 +72,73 @@ export default function MoreClient() {
   const [msTitle, setMsTitle] = useState("");
   const [msDue, setMsDue] = useState("2027-02-15");
 
-  // Team state
+  // Team state (+ invite email)
   const [team, setTeam] = useState<TeamMember[]>(initialTeam);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [memEmail, setMemEmail] = useState("");
   const [memName, setMemName] = useState("");
   const [memRole, setMemRole] = useState<TeamMember["role"]>("Site Inspector");
   const [memOrg, setMemOrg] = useState("National Engineering Corp.");
   const [memPhone, setMemPhone] = useState("");
   const [memDuties, setMemDuties] = useState("");
+
+  // Load real project details from Supabase whenever signed in & activeProjectId changes
+  useEffect(() => {
+    if (!user || !activeProjectId) return;
+    let cancelled = false;
+    fetch(`/api/projects/${activeProjectId}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || cancelled) return;
+        const p = data.project;
+        const s = data.sites?.[0];
+        setSiteId(s?.id);
+        setInfo({
+          name: p.name ?? "",
+          code: p.code ?? "",
+          employer: p.employer ?? "",
+          consultant: p.consultant ?? "",
+          contractor: p.contractor ?? "",
+          scope: p.scope ?? "",
+          siteAddress: s?.address ?? "",
+          lat: s?.lat != null ? String(s.lat) : "",
+          lng: s?.lng != null ? String(s.lng) : "",
+          geofenceRadiusM: s?.geofence_radius_m ?? 100,
+          contractValue: p.contract_value != null ? String(p.contract_value) : "",
+          budgetedCost: p.budget != null ? String(p.budget) : "",
+          startDate: p.start_date ?? "",
+          endDate: p.end_date ?? "",
+        });
+        if (Array.isArray(data.milestones)) {
+          setMilestones(
+            data.milestones.map((m: { id: string; title: string; due_date: string; linked_activity_ids?: string[] }) => ({
+              id: m.id,
+              title: m.title,
+              dueDate: m.due_date,
+              linkedActivityIds: m.linked_activity_ids ?? [],
+            })),
+          );
+        }
+        if (Array.isArray(data.staff)) {
+          setTeam(
+            data.staff.map((st: { id: string; name: string; role: string; organisation?: string; phone?: string; duties?: string }) => ({
+              id: st.id,
+              name: st.name,
+              role: (st.role as TeamMember["role"]) || "Site Inspector",
+              organisation: st.organisation ?? "",
+              phone: st.phone ?? "",
+              duties: st.duties ?? "",
+            })),
+          );
+        }
+      })
+      .catch(() => {
+        // Keep current state on transient network error
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeProjectId]);
 
   // Settings state
   const [notifs, setNotifs] = useState({
@@ -84,14 +155,91 @@ export default function MoreClient() {
     setTimeout(() => setToast(""), 3000);
   }
 
-  function handleSaveProjectInfo(e: React.FormEvent) {
+  async function handleCreateProject(e: React.FormEvent) {
     e.preventDefault();
-    showToast("Project info saved (mock mode).");
+    if (!newProjName.trim()) return;
+    const res = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: newProjName.trim(),
+        code: newProjCode.trim(),
+        siteName: newSiteName.trim() || "Main Site",
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      await refresh();
+      if (json.project?.id) setActiveProjectId(json.project.id);
+      setNewProjName("");
+      setNewProjCode("");
+      setCreateProjOpen(false);
+      showToast("Project created and saved to database.");
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error ?? "Could not create project.");
+    }
   }
 
-  function handleAddMilestone(e: React.FormEvent) {
+  async function handleSaveProjectInfo(e: React.FormEvent) {
+    e.preventDefault();
+    if (user && activeProjectId) {
+      const res = await fetch(`/api/projects/${activeProjectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: info.name,
+          code: info.code,
+          employer: info.employer,
+          consultant: info.consultant,
+          contractor: info.contractor,
+          scope: info.scope,
+          contract_value: info.contractValue,
+          budget: info.budgetedCost,
+          start_date: info.startDate,
+          end_date: info.endDate,
+          site: {
+            id: siteId,
+            address: info.siteAddress,
+            lat: info.lat ? Number(info.lat) : null,
+            lng: info.lng ? Number(info.lng) : null,
+            geofence_radius_m: info.geofenceRadiusM,
+          },
+        }),
+      });
+      if (res.ok) {
+        await refresh();
+        showToast("Project info saved to database.");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error ?? "Could not save project info.");
+      }
+      return;
+    }
+    showToast("Project info saved (demo mode — sign in to save to database).");
+  }
+
+  async function handleAddMilestone(e: React.FormEvent) {
     e.preventDefault();
     if (!msTitle.trim()) return;
+    if (user && activeProjectId) {
+      const res = await fetch(`/api/projects/${activeProjectId}/milestones`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: msTitle.trim(), due_date: msDue }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setMilestones((prev) => [
+          ...prev,
+          { id: json.milestone.id, title: json.milestone.title, dueDate: json.milestone.due_date, linkedActivityIds: [] },
+        ]);
+        setMsTitle("");
+        setAddMilestoneOpen(false);
+        showToast("Milestone saved to database.");
+      }
+      return;
+    }
     setMilestones((prev) => [
       ...prev,
       {
@@ -106,20 +254,60 @@ export default function MoreClient() {
     showToast("Milestone added.");
   }
 
-  function handleAddMember(e: React.FormEvent) {
+  async function handleAddMember(e: React.FormEvent) {
     e.preventDefault();
-    if (!memName.trim()) return;
+    if (!memName.trim() && !memEmail.trim()) return;
+    if (user && activeProjectId) {
+      const dbRole =
+        memRole === "Admin / PM" ? "admin" : memRole === "Viewer" ? "viewer" : "consultant";
+      const res = await fetch(`/api/projects/${activeProjectId}/team`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: memEmail.trim() || undefined,
+          name: memName.trim() || memEmail.split("@")[0],
+          role: dbRole,
+          organisation: memOrg.trim(),
+          phone: memPhone.trim(),
+          duties: memDuties.trim(),
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.staff) {
+          setTeam((prev) => [
+            ...prev,
+            {
+              id: json.staff.id,
+              name: json.staff.name,
+              role: memRole,
+              organisation: json.staff.organisation ?? "",
+              phone: json.staff.phone ?? "",
+              duties: json.staff.duties ?? "",
+            },
+          ]);
+        }
+        setMemEmail("");
+        setMemName("");
+        setMemPhone("");
+        setMemDuties("");
+        setAddMemberOpen(false);
+        showToast(memEmail.trim() ? `Invited ${memEmail.trim()} & saved to database.` : "Team member saved.");
+      }
+      return;
+    }
     setTeam((prev) => [
       ...prev,
       {
         id: `t-${Date.now()}`,
-        name: memName.trim(),
+        name: memName.trim() || memEmail.split("@")[0],
         role: memRole,
         organisation: memOrg.trim() || "Consultant",
         phone: memPhone.trim() || "+92 300 0000000",
         duties: memDuties.trim() || "Site supervision",
       },
     ]);
+    setMemEmail("");
     setMemName("");
     setMemPhone("");
     setMemDuties("");
@@ -142,6 +330,61 @@ export default function MoreClient() {
   return (
     <>
       <PageHeader title="More" />
+
+      {/* Account & Project Switcher card (B2) */}
+      <Card className="mb-4 p-4">
+        {user ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[14px] font-extrabold text-ink">{user.name}</p>
+                <p className="text-[12px] text-muted">
+                  {user.email} · {user.role.toUpperCase()}
+                </p>
+              </div>
+              {user.role === "admin" && (
+                <button
+                  type="button"
+                  onClick={() => setCreateProjOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-1 rounded-full bg-sand px-3.5 text-[12px] font-bold text-ink"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  New project
+                </button>
+              )}
+            </div>
+            {dbProjects.length > 0 && (
+              <label className="block">
+                <span className="mb-1 block text-[12px] font-bold text-muted">Active project</span>
+                <select
+                  value={activeProjectId ?? ""}
+                  onChange={(e) => setActiveProjectId(e.target.value)}
+                  className="min-h-11 w-full rounded-2xl bg-grey-soft px-3.5 text-[14px] font-bold text-ink"
+                >
+                  {dbProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[15px] font-extrabold text-ink">Demo mode</p>
+              <p className="text-[12px] text-muted">Sign in to save projects &amp; invite your team</p>
+            </div>
+            <Link
+              href="/login"
+              className="inline-flex min-h-11 items-center rounded-full bg-ink px-4 text-[13px] font-bold text-white"
+            >
+              Sign in
+            </Link>
+          </div>
+        )}
+      </Card>
 
       {/* Prominent BOQ Import shortcut card (SPEC S6) */}
       <Link
@@ -442,11 +685,18 @@ export default function MoreClient() {
             </Button>
             <Button
               variant="dark"
-              onClick={() => showToast("Signed out (mock mode — auth added in Phase 2).")}
+              onClick={async () => {
+                if (user) {
+                  await signOut();
+                  router.push("/login");
+                } else {
+                  router.push("/login");
+                }
+              }}
               className="w-full"
             >
               <LogOut size={18} aria-hidden="true" />
-              Sign out
+              {user ? "Sign out" : "Sign in / Create account"}
             </Button>
           </div>
         </section>
@@ -485,13 +735,23 @@ export default function MoreClient() {
         </form>
       </BottomSheet>
 
-      {/* Add team member sheet */}
+      {/* Add team member / invite colleague sheet */}
       <BottomSheet
         open={addMemberOpen}
-        title="Add team member"
+        title="Invite colleague / Add member"
         onClose={() => setAddMemberOpen(false)}
       >
         <form onSubmit={handleAddMember} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Colleague email (to invite)</span>
+            <input
+              type="email"
+              value={memEmail}
+              onChange={(e) => setMemEmail(e.target.value)}
+              placeholder="colleague@company.com"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
           <label className="block">
             <span className="mb-1.5 block text-[14px] font-bold text-ink">Name *</span>
             <input
@@ -546,6 +806,50 @@ export default function MoreClient() {
           </label>
           <Button type="submit" className="w-full">
             Save member
+          </Button>
+        </form>
+      </BottomSheet>
+
+      {/* Create project sheet */}
+      <BottomSheet
+        open={createProjOpen}
+        title="Create new project"
+        onClose={() => setCreateProjOpen(false)}
+      >
+        <form onSubmit={handleCreateProject} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Project name *</span>
+            <input
+              type="text"
+              required
+              value={newProjName}
+              onChange={(e) => setNewProjName(e.target.value)}
+              placeholder="e.g. Secondary School Block B"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Project code</span>
+            <input
+              type="text"
+              value={newProjCode}
+              onChange={(e) => setNewProjCode(e.target.value)}
+              placeholder="e.g. KP-HCIP-P12"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Primary site name</span>
+            <input
+              type="text"
+              value={newSiteName}
+              onChange={(e) => setNewSiteName(e.target.value)}
+              placeholder="Site 01"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <Button type="submit" className="w-full">
+            Create project
           </Button>
         </form>
       </BottomSheet>
