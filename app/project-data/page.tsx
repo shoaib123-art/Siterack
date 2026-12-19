@@ -1,11 +1,5 @@
-import PageHeader from "@/components/ui/PageHeader";
-import Card from "@/components/ui/Card";
+import ProjectDataClient from "@/components/project-data/ProjectDataClient";
 
 export default function ProjectDataPage() {
-  return (
-    <>
-      <PageHeader title="Project Data" />
-      <Card className="p-5 text-muted">Placeholder – built in step F3.</Card>
-    </>
-  );
+  return <ProjectDataClient />;
 }

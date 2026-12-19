@@ -31,18 +31,242 @@ export const documentCategories = [
 ] as const;
 export type DocCategory = (typeof documentCategories)[number];
 
-export const documents: {
+export type MockDocument = {
   id: string;
   title: string;
   category: DocCategory;
   date: string;
-  type: "PDF";
+  docNo?: string;
+  revision?: string;
+  type: "PDF" | "XLSX" | "JPG";
   result?: "Pass" | "Fail";
-}[] = [
-  { id: "d1", title: "IPC No. 03", category: "IPCs", date: "12 Dec 2026", type: "PDF" },
-  { id: "d2", title: "Cube Test Report – Slab", category: "Test Reports", date: "10 Dec 2026", type: "PDF", result: "Pass" },
-  { id: "d3", title: "Technical Sanction", category: "Technical Sanction", date: "02 Nov 2026", type: "PDF" },
-  { id: "d4", title: "Letter of Acceptance", category: "LOA", date: "18 Oct 2026", type: "PDF" },
+  ipcNumber?: string;
+  ipcAmount?: string;
+  pinned?: boolean;
+  pages: { title: string; summary: string; lines: string[] }[];
+};
+
+export const documents: MockDocument[] = [
+  {
+    id: "d1",
+    title: "IPC No. 03",
+    category: "IPCs",
+    date: "12 Dec 2026",
+    docNo: "IPC-03",
+    revision: "Rev 1",
+    type: "PDF",
+    ipcNumber: "IPC-03",
+    ipcAmount: "Rs 3.2M",
+    pages: [
+      {
+        title: "Interim Payment Certificate No. 03",
+        summary: "Certified valuation for period ending 10 Dec 2026.",
+        lines: [
+          "Project: Primary School Reconstruction – Site 12, Nowshera",
+          "Contractor: M/S Faisal Construction Company",
+          "Gross value of work executed to date: PKR 8,400,000",
+          "Less previous certified payments: PKR 5,200,000",
+          "Net amount payable under IPC No. 03: PKR 3,200,000",
+        ],
+      },
+      {
+        title: "Abstract of Quantities – IPC No. 03",
+        summary: "Verified site measurement summary.",
+        lines: [
+          "1. Excavation for foundation: 420 cum (100%)",
+          "2. PCC under footing: 60 cum (100%)",
+          "3. Brick masonry in walls: 240 cum (40%)",
+          "4. RCC columns: 48 cum (100%)",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d2",
+    title: "Cube Test Report – Slab",
+    category: "Test Reports",
+    date: "10 Dec 2026",
+    docNo: "TR-014",
+    revision: "Rev 1",
+    type: "PDF",
+    result: "Pass",
+    pages: [
+      {
+        title: "Concrete Cube Compressive Strength Test (28 Days)",
+        summary: "Laboratory test report for Class-A concrete (3000 PSI).",
+        lines: [
+          "Sample ID: C-28-SLAB-04 | Mix ratio: 1:1.5:3",
+          "Cube 1: 3,420 PSI | Cube 2: 3,380 PSI | Cube 3: 3,510 PSI",
+          "Average compressive strength: 3,437 PSI (Required: 3,000 PSI)",
+          "Result: PASS — conforms to project technical specifications.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d3",
+    title: "Technical Sanction",
+    category: "Technical Sanction",
+    date: "02 Nov 2026",
+    docNo: "TS-2026-112",
+    revision: "Rev 1",
+    type: "PDF",
+    pages: [
+      {
+        title: "Technical Sanction – Package 08, Site 12",
+        summary: "Approved engineering estimate and specifications.",
+        lines: [
+          "Sanctioned Cost: PKR 11,900,000",
+          "Scope: Reconstruction of 6 classrooms and allied facilities",
+          "Approved by: Chief Engineer, E&SE Department, KP",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d4",
+    title: "Letter of Acceptance",
+    category: "LOA",
+    date: "18 Oct 2026",
+    docNo: "PMU/HCIP/5158",
+    revision: "Rev 1",
+    type: "PDF",
+    pages: [
+      {
+        title: "Notification of Award of Contract",
+        summary: "Official Letter of Acceptance issued by PMU KP-HCIP.",
+        lines: [
+          "Contract Period: 12 months from signing of agreement",
+          "Defect Liability Period: 6 months from taking over certificate",
+          "Mobilization: within 7 working days of contract signing",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d-drawings",
+    title: "Architectural & Structural Drawings",
+    category: "Drawings",
+    date: "05 Dec 2026",
+    docNo: "DWG-S12-SET",
+    revision: "Rev C",
+    type: "PDF",
+    pinned: true,
+    pages: [
+      {
+        title: "Sheet A-01: Ground Floor Plan (6 Classrooms)",
+        summary: "Issued for Construction · Revision C (24 sheets total).",
+        lines: [
+          "Grid A–F: 6 classrooms @ 22' × 20' clear internal dimension",
+          "Verandah width: 8'-0\" along front elevation",
+          "Plinth level: +2'-6\" above finished ground level",
+          "Note: All dimensions in feet and inches unless noted otherwise.",
+        ],
+      },
+      {
+        title: "Sheet S-04: Column & Footing Schedule",
+        summary: "Structural reinforcement details for C1 and C2 columns.",
+        lines: [
+          "Footing F1: 5'-6\" × 5'-6\" × 15\" thick, #4 @ 6\" c/c both ways",
+          "PCC 1:4:8 lean concrete: 3\" thick under all footings",
+          "Column C1: 12\" × 12\", 6-#5 vertical bars, #3 ties @ 6\" c/c",
+        ],
+      },
+      {
+        title: "Sheet S-07: Roof Slab Framing Plan",
+        summary: "Reinforced concrete slab 6\" thick, 3000 PSI.",
+        lines: [
+          "Main reinforcement: #4 @ 6\" c/c bottom, #4 @ 8\" c/c cranked",
+          "Distribution steel: #3 @ 8\" c/c",
+          "Clear cover: 3/4\" slab, 1-1/2\" beams and columns",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d-boq",
+    title: "Bill of Quantities (BOQ)",
+    category: "BOQ",
+    date: "02 Dec 2026",
+    docNo: "BOQ-S12-R2",
+    revision: "Rev 2",
+    type: "PDF",
+    pinned: true,
+    pages: [
+      {
+        title: "Bill of Quantities – Revision 2 (Confirmed)",
+        summary: "Civil Works summary for Site 12, Nowshera.",
+        lines: [
+          "Item 1: Excavation for foundation – 420 cum @ Rs 850",
+          "Item 2: PCC under footing (1:4:8) – 60 cum @ Rs 9,200",
+          "Item 3: Brick masonry in walls (1:4) – 600 cum @ Rs 15,000",
+          "Item 4: RCC columns (3000 PSI) – 48 cum @ Rs 21,000",
+          "Item 5: Plaster work (1:4, 12mm) – 900 sqm @ Rs 450",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d5",
+    title: "DPR-044 – 17 Dec 2026",
+    category: "Progress Reports",
+    date: "17 Dec 2026",
+    docNo: "DPR-044",
+    revision: "Rev 1",
+    type: "PDF",
+    pages: [
+      {
+        title: "Daily Progress Report – DPR-044",
+        summary: "Auto-filed on submit. Checked in 08:38 inside site geofence.",
+        lines: [
+          "Weather: Sunny | Site status: Working",
+          "Manpower: 16 skilled, 19 unskilled",
+          "Key work: Brick masonry in walls (18 cum), RCC shuttering",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d6",
+    title: "Steel Tensile Test – Batch 02",
+    category: "Test Reports",
+    date: "04 Dec 2026",
+    docNo: "TR-012",
+    revision: "Rev 1",
+    type: "PDF",
+    result: "Fail",
+    pages: [
+      {
+        title: "Deformed Steel Bar Tensile Test (Grade 60)",
+        summary: "Batch rejected — replacement ordered from contractor.",
+        lines: [
+          "Bar size: #4 (12mm) | Sample: Batch 02",
+          "Yield strength: 54,200 PSI (Minimum required: 60,000 PSI)",
+          "Result: FAIL — contractor instructed to remove batch from site.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "d7",
+    title: "Site Inspection Report – Masonry",
+    category: "Inspection Reports",
+    date: "08 Dec 2026",
+    docNo: "IR-009",
+    revision: "Rev 1",
+    type: "PDF",
+    pages: [
+      {
+        title: "Field Inspection Report – Classroom Block",
+        summary: "Plumb, mortar mix, and curing verified on site.",
+        lines: [
+          "Brick quality: First class burnt clay bricks verified",
+          "Mortar ratio: 1:4 cement sand checked at mixer",
+          "Observation: Curing frequency to be increased on east wall",
+        ],
+      },
+    ],
+  },
 ];
 
 export const pinned = {
