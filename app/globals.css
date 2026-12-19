@@ -1,26 +1,73 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/* SiteTrack design tokens – docs/SPEC.md section S4 */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-manrope), system-ui, sans-serif;
+
+  --color-cream: #fffaf4;
+  --color-peach: #fbe3cf;
+  --color-ink: #2b2420;
+  --color-muted: #7a6e66;
+  --color-navy: #0f2a43;
+  --color-amber-dark: #b45f06;
+  --color-grey: #e4dad0;
+  --color-grey-soft: #f4eee8;
+  --color-orange-1: #f8b04a;
+  --color-orange-2: #ee8a22;
+  --color-deep-1: #ee7a2b;
+  --color-deep-2: #dc5a1e;
+  --color-sand: #fdeacb;
+
+  /* status chips */
+  --color-st-not-started: #e4dad0;
+  --color-st-in-progress: #cfe0fa;
+  --color-st-delayed: #ffd27a;
+  --color-st-critical: #ffc9b8;
+  --color-st-on-hold: #dcd0f5;
+  --color-st-completed: #cbebd6;
+
+  --radius-card: 24px;
+  --shadow-card: 0 8px 22px rgba(214, 128, 60, 0.13);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: #fbe3cf;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  min-height: 100dvh;
+  background: linear-gradient(180deg, #fffaf4 0%, #fbe3cf 100%) fixed;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Gradients used by buttons, tiles and the active tab */
+.bg-orange-grad {
+  background: linear-gradient(135deg, #f8b04a, #ee8a22);
+}
+.bg-deep-grad {
+  background: linear-gradient(135deg, #ee7a2b, #dc5a1e);
+}
+
+/* Hatched progress bar (S4) */
+.hatch-done {
+  background: repeating-linear-gradient(135deg, #f59a23 0 4px, #fcddb0 4px 8px);
+}
+.hatch-rest {
+  background: repeating-linear-gradient(135deg, #e4dad0 0 4px, #f1ebe4 4px 8px);
+}
+
+/* Table that scrolls sideways with a fixed left column */
+.sticky-col {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  z-index: 1;
+}
+
+:focus-visible {
+  outline: 3px solid #ee8a22;
+  outline-offset: 2px;
 }

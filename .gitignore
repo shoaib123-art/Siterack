@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Sample client documents (confidential, keep local)
+samples/*.pdf
+samples/*.xlsx
+samples/*.xls
+samples/*.jpg
+samples/*.jpeg
