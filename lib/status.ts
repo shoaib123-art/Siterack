@@ -54,3 +54,13 @@ export function activityStatus(input: {
   if (behind >= thresholds.delayed) return "delayed";
   return "in_progress";
 }
+
+/** Hex colours for charts (same as the chip colours in S4). */
+export const STATUS_COLOR: Record<Status, string> = {
+  not_started: "#e4dad0",
+  in_progress: "#cfe0fa",
+  delayed: "#ffd27a",
+  critical: "#ffc9b8",
+  on_hold: "#dcd0f5",
+  completed: "#cbebd6",
+};

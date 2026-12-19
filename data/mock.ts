@@ -123,3 +123,21 @@ export const statusCounts: Record<Status, number> = {
   on_hold: activities.filter((a) => a.status === "on_hold").length,
   completed: activities.filter((a) => a.status === "completed").length,
 };
+
+// ---- Home screen extras (S5.1 below the fold) ----
+export const weeklyProgress = [
+  { week: "W44", pct: 21 },
+  { week: "W45", pct: 27 },
+  { week: "W46", pct: 31 },
+  { week: "W47", pct: 36 },
+  { week: "W48", pct: 39 },
+  { week: "W49", pct: Math.round(summary.overallPct) },
+];
+
+export const lastUpdates: { id: string; text: string; by: string; when: string }[] = [
+  { id: "u1", text: "DPR-044 submitted", by: "RE", when: "Yesterday, 5:12 pm" },
+  { id: "u2", text: "Brick masonry in walls: 18 cum measured", by: "RE", when: "Yesterday, 4:40 pm" },
+  { id: "u3", text: "IPC No. 03 uploaded", by: "PM", when: "12 Dec, 11:05 am" },
+  { id: "u4", text: "Cube Test Report – Slab: Pass", by: "RE", when: "10 Dec, 2:30 pm" },
+  { id: "u5", text: "BOQ Revision 2 confirmed", by: "PM", when: "02 Dec, 9:15 am" },
+];
