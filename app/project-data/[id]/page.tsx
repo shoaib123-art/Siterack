@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import DocumentViewerClient from "@/components/project-data/DocumentViewerClient";
 import Card from "@/components/ui/Card";
@@ -11,23 +10,9 @@ export function generateStaticParams() {
 
 async function ViewerContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const doc = documents.find((d) => d.id === id) ?? documents[0];
+  const mockDoc = documents.find((d) => d.id === id);
 
-  if (!doc) {
-    return (
-      <>
-        <PageHeader title="Document Viewer" />
-        <Card className="p-5">
-          <p className="font-bold">Document not found.</p>
-          <Link href="/project-data" className="mt-3 inline-block font-bold text-amber-dark underline">
-            Back to Project Data
-          </Link>
-        </Card>
-      </>
-    );
-  }
-
-  return <DocumentViewerClient doc={doc} />;
+  return <DocumentViewerClient doc={mockDoc} docId={id} />;
 }
 
 export default function DocumentViewerPage({

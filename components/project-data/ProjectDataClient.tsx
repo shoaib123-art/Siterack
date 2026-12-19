@@ -2,7 +2,8 @@
 
 import { Camera, FileText, FileUp, Image as ImageIcon, Ruler, Search, Upload } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import FilterChip from "@/components/ui/FilterChip";
@@ -34,14 +35,18 @@ const CHIP_CATEGORIES: ("All" | DocCategory)[] = [
 ];
 
 export default function ProjectDataClient() {
+  const { user, activeProjectId } = useProject();
   const [docs, setDocs] = useState<MockDocument[]>(initialDocuments);
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<"All" | DocCategory>("All");
   const [previewDocId, setPreviewDocId] = useState<string>(initialDocuments[0]?.id ?? "d1");
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
-  // Upload form state (mock in-memory only)
+  // Upload form state
   const [source, setSource] = useState<"camera" | "gallery" | "file">("file");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [category, setCategory] = useState<DocCategory>("Drawings");
   const [title, setTitle] = useState("");
   const [docNo, setDocNo] = useState("");
@@ -51,6 +56,60 @@ export default function ProjectDataClient() {
   const [ipcAmount, setIpcAmount] = useState("");
   const [remarks, setRemarks] = useState("");
   const [formError, setFormError] = useState("");
+
+  // Load real documents from Supabase when signed in with an active project
+  useEffect(() => {
+    if (!user || !activeProjectId) return;
+    let cancelled = false;
+    fetch(`/api/documents?projectId=${encodeURIComponent(activeProjectId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json || cancelled || !Array.isArray(json.documents)) return;
+        const mapped: MockDocument[] = json.documents.map(
+          (d: {
+            id: string;
+            title: string;
+            category: DocCategory;
+            doc_date?: string;
+            doc_no?: string;
+            revision?: string;
+            file_type?: "PDF" | "XLSX" | "JPG";
+            test_result?: "Pass" | "Fail";
+            ipc_number?: string;
+            ipc_amount?: number;
+            pinned?: boolean;
+            remarks?: string;
+          }) => ({
+            id: d.id,
+            title: d.title,
+            category: d.category,
+            date: d.doc_date ?? "Today",
+            docNo: d.doc_no ?? undefined,
+            revision: d.revision ?? "Rev 1",
+            type: d.file_type ?? "PDF",
+            result: d.test_result ?? undefined,
+            ipcNumber: d.ipc_number ?? undefined,
+            ipcAmount: d.ipc_amount ? `Rs ${d.ipc_amount.toLocaleString()}` : undefined,
+            pinned: Boolean(d.pinned),
+            pages: [
+              {
+                title: d.title,
+                summary: d.remarks ?? `${d.category} · ${d.revision ?? "Rev 1"}`,
+                lines: [`Category: ${d.category}`, `Revision: ${d.revision ?? "Rev 1"}`],
+              },
+            ],
+          }),
+        );
+        setDocs(mapped);
+        if (mapped[0]) setPreviewDocId(mapped[0].id);
+      })
+      .catch(() => {
+        // Offline fallback keeps current list
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeProjectId]);
 
   const existingMatch = useMemo(() => {
     const clean = title.trim().toLowerCase();
@@ -85,13 +144,70 @@ export default function ProjectDataClient() {
     setIpcNumber("");
     setIpcAmount("");
     setRemarks("");
+    setSelectedFile(null);
     setFormError("");
   }
 
-  function handleUpload(e: React.FormEvent) {
+  async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) {
       setFormError("Please enter a document title.");
+      return;
+    }
+
+    if (user && activeProjectId) {
+      if (!selectedFile) {
+        setFormError("Please choose a file (PDF, JPG/PNG, Excel, or Word) to upload.");
+        return;
+      }
+      setUploading(true);
+      setFormError("");
+      try {
+        const fd = new FormData();
+        fd.append("projectId", activeProjectId);
+        fd.append("category", category);
+        fd.append("title", title.trim());
+        fd.append("docNo", docNo.trim());
+        fd.append("revision", revision.trim() || "Rev 1");
+        fd.append("remarks", remarks.trim());
+        if (category === "Test Reports") fd.append("testResult", testResult);
+        if (category === "IPCs") {
+          fd.append("ipcNumber", ipcNumber.trim());
+          fd.append("ipcAmount", ipcAmount.trim());
+        }
+        fd.append("file", selectedFile);
+
+        const res = await fetch("/api/documents", { method: "POST", body: fd });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setFormError(json.error ?? "Upload failed. Please try again.");
+          return;
+        }
+        const d = json.document;
+        const added: MockDocument = {
+          id: d.id,
+          title: d.title,
+          category: d.category,
+          date: d.doc_date ?? "Today",
+          docNo: d.doc_no ?? undefined,
+          revision: d.revision ?? "Rev 1",
+          type: d.file_type ?? "PDF",
+          result: d.test_result ?? undefined,
+          pinned: Boolean(d.pinned),
+          pages: [
+            {
+              title: d.title,
+              summary: d.remarks ?? `${d.category} · ${d.revision}`,
+              lines: [`Category: ${d.category}`, `Revision: ${d.revision}`],
+            },
+          ],
+        };
+        setDocs((prev) => [added, ...prev]);
+        resetForm();
+        setUploadOpen(false);
+      } finally {
+        setUploading(false);
+      }
       return;
     }
 
@@ -332,7 +448,10 @@ export default function ProjectDataClient() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setSource(key)}
+                  onClick={() => {
+                    setSource(key);
+                    fileInputRef.current?.click();
+                  }}
                   aria-pressed={source === key}
                   className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl p-2 text-[13px] font-bold ${
                     source === key ? "bg-ink text-white" : "bg-white text-ink"
@@ -343,6 +462,31 @@ export default function ProjectDataClient() {
                 </button>
               ))}
             </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={
+                source === "camera" || source === "gallery"
+                  ? "image/*"
+                  : ".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.doc,.docx"
+              }
+              capture={source === "camera" ? "environment" : undefined}
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                setSelectedFile(f);
+                if (f && !title.trim()) {
+                  setTitle(f.name.replace(/\.[^.]+$/, ""));
+                }
+                setFormError("");
+              }}
+              className="sr-only"
+              aria-label="Choose document file"
+            />
+            {selectedFile && (
+              <p className="mt-2 truncate rounded-xl bg-st-completed/60 px-3 py-1.5 text-[12px] font-bold text-ink">
+                Attached: {selectedFile.name} ({(selectedFile.size / 1024).toFixed(0)} KB)
+              </p>
+            )}
           </div>
 
           <label className="block">
@@ -451,8 +595,12 @@ export default function ProjectDataClient() {
 
           {formError && <p className="text-[14px] font-bold text-deep-2">{formError}</p>}
 
-          <Button type="submit" className="w-full">
-            {existingMatch ? "Replace as new revision" : "Upload document"}
+          <Button type="submit" disabled={uploading} className="w-full">
+            {uploading
+              ? "Uploading…"
+              : existingMatch
+                ? "Replace as new revision"
+                : "Upload document"}
           </Button>
         </form>
       </BottomSheet>
