@@ -1,11 +1,5 @@
-import PageHeader from "@/components/ui/PageHeader";
-import Card from "@/components/ui/Card";
+import MoreClient from "@/components/more/MoreClient";
 
 export default function MorePage() {
-  return (
-    <>
-      <PageHeader title="More" />
-      <Card className="p-5 text-muted">Placeholder – built in step F6.</Card>
-    </>
-  );
+  return <MoreClient />;
 }

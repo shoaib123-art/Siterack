@@ -482,3 +482,172 @@ export const initialDprNotices: DprNotice[] = [
     status: "Repeated",
   },
 ];
+
+// ---- More tab & BOQ import mock data (S5.5 & S6) ----
+export const projectInfoDetails = {
+  name: project.name,
+  code: "KP-HCIP-P08-S12",
+  employer: "PMU KP-HCIP, E&SE Department, Govt. of KP",
+  consultant: "Sunjin Engineering JV National Engineering Corp.",
+  contractor: "M/S Faisal Construction Company",
+  scope: "Reconstruction of 6 classrooms, washroom block, septic tank & boundary wall",
+  siteAddress: "GPS Site 12, Tehsil Pabbi, District Nowshera",
+  lat: "34.0151",
+  lng: "71.9747",
+  geofenceRadiusM: 100,
+  contractValue: "122,568,644",
+  budgetedCost: "119,000,000",
+  startDate: "2026-09-01",
+  endDate: "2027-03-30",
+};
+
+export type MockMilestone = {
+  id: string;
+  title: string;
+  dueDate: string;
+  linkedActivityIds: string[];
+};
+
+export const initialMilestones: MockMilestone[] = [
+  {
+    id: "m1",
+    title: "Foundation & PCC complete",
+    dueDate: "2026-10-25",
+    linkedActivityIds: ["a1", "a2"],
+  },
+  {
+    id: "m2",
+    title: "Columns & lintel level",
+    dueDate: "2026-12-10",
+    linkedActivityIds: ["a3", "a4", "a6"],
+  },
+  {
+    id: "m3",
+    title: "Roof slab casting",
+    dueDate: "2027-01-25",
+    linkedActivityIds: ["a7", "a8"],
+  },
+  {
+    id: "m4",
+    title: "Finishing & handover",
+    dueDate: "2027-03-25",
+    linkedActivityIds: ["a5", "a9", "a10"],
+  },
+];
+
+export type TeamMember = {
+  id: string;
+  name: string;
+  role: "Admin / PM" | "Consultant (RE)" | "Site Inspector" | "Viewer";
+  organisation: string;
+  phone: string;
+  duties: string;
+};
+
+export const initialTeam: TeamMember[] = [
+  {
+    id: "t1",
+    name: "Engr. Shoaib Khan",
+    role: "Admin / PM",
+    organisation: "National Engineering Corp.",
+    phone: "+92 300 5550101",
+    duties: "Overall supervision, IPC verification, and monthly progress reports",
+  },
+  {
+    id: "t2",
+    name: "Engr. Tariq Mahmood",
+    role: "Consultant (RE)",
+    organisation: "National Engineering Corp.",
+    phone: "+92 301 5550142",
+    duties: "Daily site supervision, BOQ measurements, and DPR sign-off",
+  },
+  {
+    id: "t3",
+    name: "Bilal Ahmed",
+    role: "Site Inspector",
+    organisation: "National Engineering Corp.",
+    phone: "+92 333 5550198",
+    duties: "Material cube tests, reinforcement checks, and geotagged photos",
+  },
+  {
+    id: "t4",
+    name: "Director Infrastructure",
+    role: "Viewer",
+    organisation: "PMU KP-HCIP",
+    phone: "+92 91 5550200",
+    duties: "Read-only monitoring of progress dashboards and submitted DPRs",
+  },
+];
+
+export type BoqReviewRow = {
+  id: string;
+  section: string;
+  itemNo: string;
+  description: string;
+  originalUnit: string;
+  unit: string;
+  qty: number;
+  rate: number;
+  amount: number;
+  doubtfulFields?: ("qty" | "rate" | "unit" | "description")[];
+  sourceLine: string;
+};
+
+export const mockBoqImportSourceTotal = 20167399.55;
+
+export const initialBoqImportRows: BoqReviewRow[] = [
+  {
+    id: "b1",
+    section: "Earth Works",
+    itemNo: "2",
+    description:
+      "Structural Excavation in any type of soil above water level, leveling and grading of building foundations and other structures.",
+    originalUnit: "M³",
+    unit: "cum",
+    qty: 725,
+    rate: 846.87,
+    amount: 613980.75,
+    sourceLine: "2 | Structural Excavation in any type of soil... | M³ | 725.00 | 846.87 | 613,980.75",
+  },
+  {
+    id: "b2",
+    section: "Earth Works",
+    itemNo: "4",
+    description:
+      "Supply suitable approved earth from approved outside sources, including digging, loading, compacting mechanically in layers.",
+    originalUnit: "M³",
+    unit: "cum",
+    qty: 250,
+    rate: 2400,
+    amount: 600000,
+    sourceLine: "4 | Supply suitable approved earth from approved outside sources... | M³ | 250.00 | 2,400 | 600,000",
+  },
+  {
+    id: "b3",
+    section: "Concrete Works",
+    itemNo: "6.1",
+    description:
+      "Providing and laying plain cement concrete PCC 1:4:8 ratio of compressive strength 1200 PSI at 28 days under foundations.",
+    originalUnit: "M³",
+    unit: "cum",
+    qty: 51.25,
+    rate: 9237.44,
+    amount: 473418.8,
+    doubtfulFields: ["qty"],
+    sourceLine: "6.1 | Under Foundations (PCC 1:4:8) | M³ | 51.25 | 9,237.44 | 473,409.91",
+  },
+  {
+    id: "b4",
+    section: "Concrete Works",
+    itemNo: "8",
+    description:
+      "Providing and laying Reinforced Cement Concrete 1:1.5:3 with a compressive strength of 3000 PSI at 28 days including vibration and curing.",
+    originalUnit: "M³",
+    unit: "cum",
+    qty: 880,
+    rate: 21000,
+    amount: 18480000,
+    doubtfulFields: ["rate"],
+    sourceLine: "8 | Providing and laying RCC 1:1.5:3 (3000 PSI)... | M³ | 880.00 | 21,000.00 | 18,480,000.00",
+  },
+];

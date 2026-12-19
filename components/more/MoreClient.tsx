@@ -1,0 +1,554 @@
+"use client";
+
+import {
+  AlertTriangle,
+  Building2,
+  CheckCircle2,
+  ChevronRight,
+  Download,
+  FileSpreadsheet,
+  Flag,
+  LogOut,
+  Phone,
+  Plus,
+  Settings as SettingsIcon,
+  Users,
+} from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import BottomSheet from "@/components/ui/BottomSheet";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import FilterChip from "@/components/ui/FilterChip";
+import IconTile from "@/components/ui/IconTile";
+import PageHeader from "@/components/ui/PageHeader";
+import StatusChip from "@/components/ui/StatusChip";
+import {
+  activities,
+  initialMilestones,
+  initialTeam,
+  project,
+  projectInfoDetails,
+  TODAY,
+  type MockMilestone,
+  type TeamMember,
+} from "@/data/mock";
+import type { Status } from "@/lib/status";
+
+type MoreTab = "project" | "milestones" | "team" | "settings";
+
+function milestoneProgress(m: MockMilestone): { pct: number; status: Status; overdue: boolean } {
+  const linked = activities.filter((a) => m.linkedActivityIds.includes(a.id));
+  if (linked.length === 0) return { pct: 0, status: "not_started", overdue: false };
+  const avg = linked.reduce((s, a) => s + a.pct, 0) / linked.length;
+  const overdue = Date.parse(TODAY) > Date.parse(m.dueDate) && avg < 100;
+  const status: Status =
+    avg >= 100 ? "completed" : overdue ? "critical" : avg > 0 ? "in_progress" : "not_started";
+  return { pct: avg, status, overdue };
+}
+
+export default function MoreClient() {
+  const [tab, setTab] = useState<MoreTab>("project");
+  const [toast, setToast] = useState("");
+
+  // Project info state
+  const [info, setInfo] = useState(projectInfoDetails);
+
+  // Milestones state
+  const [milestones, setMilestones] = useState<MockMilestone[]>(initialMilestones);
+  const [addMilestoneOpen, setAddMilestoneOpen] = useState(false);
+  const [msTitle, setMsTitle] = useState("");
+  const [msDue, setMsDue] = useState("2027-02-15");
+
+  // Team state
+  const [team, setTeam] = useState<TeamMember[]>(initialTeam);
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [memName, setMemName] = useState("");
+  const [memRole, setMemRole] = useState<TeamMember["role"]>("Site Inspector");
+  const [memOrg, setMemOrg] = useState("National Engineering Corp.");
+  const [memPhone, setMemPhone] = useState("");
+  const [memDuties, setMemDuties] = useState("");
+
+  // Settings state
+  const [notifs, setNotifs] = useState({
+    dprMissing: true,
+    dprSubmitted: true,
+    milestoneOverdue: true,
+    activityDelayed: true,
+    newNotice: true,
+    newRevision: false,
+  });
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3000);
+  }
+
+  function handleSaveProjectInfo(e: React.FormEvent) {
+    e.preventDefault();
+    showToast("Project info saved (mock mode).");
+  }
+
+  function handleAddMilestone(e: React.FormEvent) {
+    e.preventDefault();
+    if (!msTitle.trim()) return;
+    setMilestones((prev) => [
+      ...prev,
+      {
+        id: `m-${Date.now()}`,
+        title: msTitle.trim(),
+        dueDate: msDue,
+        linkedActivityIds: ["a5"],
+      },
+    ]);
+    setMsTitle("");
+    setAddMilestoneOpen(false);
+    showToast("Milestone added.");
+  }
+
+  function handleAddMember(e: React.FormEvent) {
+    e.preventDefault();
+    if (!memName.trim()) return;
+    setTeam((prev) => [
+      ...prev,
+      {
+        id: `t-${Date.now()}`,
+        name: memName.trim(),
+        role: memRole,
+        organisation: memOrg.trim() || "Consultant",
+        phone: memPhone.trim() || "+92 300 0000000",
+        duties: memDuties.trim() || "Site supervision",
+      },
+    ]);
+    setMemName("");
+    setMemPhone("");
+    setMemDuties("");
+    setAddMemberOpen(false);
+    showToast("Team member added.");
+  }
+
+  function handleExportData() {
+    const payload = JSON.stringify({ project: info, milestones, team }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "sitetrack-project-export.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Exported project data as JSON.");
+  }
+
+  return (
+    <>
+      <PageHeader title="More" />
+
+      {/* Prominent BOQ Import shortcut card (SPEC S6) */}
+      <Link
+        href="/more/boq-import"
+        className="mb-5 flex min-h-[78px] items-center gap-3.5 rounded-[24px] bg-orange-grad p-4 text-ink shadow-[0_8px_22px_rgba(214,128,60,0.22)]"
+      >
+        <IconTile icon={FileSpreadsheet} className="h-12 w-12" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[17px] font-extrabold leading-tight">Import BOQ</p>
+          <p className="mt-0.5 text-[13px] font-bold text-ink/80">
+            Excel, PDF or Photo · review &amp; confirm
+          </p>
+        </div>
+        <ChevronRight size={22} aria-hidden="true" />
+      </Link>
+
+      {/* 4 section tabs from SPEC S5.5 */}
+      <div
+        role="tablist"
+        aria-label="More sections"
+        className="-mx-5 mb-5 flex gap-2 overflow-x-auto px-5 pb-1"
+      >
+        <FilterChip label="Project info" selected={tab === "project"} onClick={() => setTab("project")} />
+        <FilterChip label="Milestones" selected={tab === "milestones"} onClick={() => setTab("milestones")} />
+        <FilterChip label="Team" selected={tab === "team"} onClick={() => setTab("team")} />
+        <FilterChip label="Settings" selected={tab === "settings"} onClick={() => setTab("settings")} />
+      </div>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-4 rounded-2xl bg-ink px-4 py-3 text-[14px] font-bold text-white"
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* 1. Project info */}
+      {tab === "project" && (
+        <Card className="p-4">
+          <div className="mb-4 flex items-center gap-2.5">
+            <IconTile icon={Building2} tone="sand" />
+            <div>
+              <h2 className="text-[18px] font-bold leading-tight">Project info</h2>
+              <p className="text-[13px] text-muted">{info.code}</p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveProjectInfo} className="space-y-3.5">
+            {(
+              [
+                ["name", "Project name"],
+                ["code", "Project code"],
+                ["employer", "Employer"],
+                ["consultant", "Consultant"],
+                ["contractor", "Contractor"],
+                ["scope", "Scope of work"],
+                ["siteAddress", "Site address"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="block">
+                <span className="mb-1 block text-[13px] font-bold text-muted">{label}</span>
+                <input
+                  type="text"
+                  value={info[key]}
+                  onChange={(e) => setInfo((prev) => ({ ...prev, [key]: e.target.value }))}
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-4 text-[14px] font-bold text-ink"
+                />
+              </label>
+            ))}
+
+            <div className="grid grid-cols-3 gap-2">
+              <label className="block">
+                <span className="mb-1 block text-[12px] font-bold text-muted">Latitude</span>
+                <input
+                  type="text"
+                  value={info.lat}
+                  onChange={(e) => setInfo((prev) => ({ ...prev, lat: e.target.value }))}
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-3 text-[14px] font-bold text-ink"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[12px] font-bold text-muted">Longitude</span>
+                <input
+                  type="text"
+                  value={info.lng}
+                  onChange={(e) => setInfo((prev) => ({ ...prev, lng: e.target.value }))}
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-3 text-[14px] font-bold text-ink"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[12px] font-bold text-muted">Geofence (m)</span>
+                <input
+                  type="number"
+                  min="25"
+                  value={info.geofenceRadiusM}
+                  onChange={(e) =>
+                    setInfo((prev) => ({ ...prev, geofenceRadiusM: Number(e.target.value) || 100 }))
+                  }
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-3 text-[14px] font-bold text-ink"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-1 block text-[13px] font-bold text-muted">Contract value (Rs)</span>
+                <input
+                  type="text"
+                  value={info.contractValue}
+                  onChange={(e) => setInfo((prev) => ({ ...prev, contractValue: e.target.value }))}
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-4 text-[14px] font-bold text-ink"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[13px] font-bold text-muted">Budgeted cost (Rs)</span>
+                <input
+                  type="text"
+                  value={info.budgetedCost}
+                  onChange={(e) => setInfo((prev) => ({ ...prev, budgetedCost: e.target.value }))}
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-4 text-[14px] font-bold text-ink"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-1 block text-[13px] font-bold text-muted">Start date</span>
+                <input
+                  type="date"
+                  value={info.startDate}
+                  onChange={(e) => setInfo((prev) => ({ ...prev, startDate: e.target.value }))}
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-3 text-[14px] font-bold text-ink"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[13px] font-bold text-muted">End date</span>
+                <input
+                  type="date"
+                  value={info.endDate}
+                  onChange={(e) => setInfo((prev) => ({ ...prev, endDate: e.target.value }))}
+                  className="min-h-12 w-full rounded-2xl bg-grey-soft/80 px-3 text-[14px] font-bold text-ink"
+                />
+              </label>
+            </div>
+
+            <Button type="submit" className="mt-2 w-full">
+              Save project info
+            </Button>
+          </form>
+        </Card>
+      )}
+
+      {/* 2. Milestones */}
+      {tab === "milestones" && (
+        <section aria-label="Milestones" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Flag size={18} aria-hidden="true" />
+              <h2 className="text-[18px] font-bold">Milestones</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAddMilestoneOpen(true)}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+            >
+              <Plus size={15} aria-hidden="true" />
+              Add milestone
+            </button>
+          </div>
+
+          {milestones.map((m) => {
+            const mp = milestoneProgress(m);
+            const linkedNames = activities
+              .filter((a) => m.linkedActivityIds.includes(a.id))
+              .map((a) => a.name)
+              .join(", ");
+            return (
+              <Card
+                key={m.id}
+                className={`p-4 ${mp.overdue ? "ring-2 ring-deep-2/60" : ""}`}
+              >
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[16px] font-bold leading-snug text-ink">{m.title}</p>
+                    <p className="mt-0.5 text-[13px] text-muted">Due {m.dueDate}</p>
+                  </div>
+                  <StatusChip status={mp.status} />
+                </div>
+                {mp.overdue && (
+                  <p className="mb-2 flex items-center gap-1.5 text-[12px] font-bold text-deep-2">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    Overdue · {mp.pct.toFixed(0)}% complete
+                  </p>
+                )}
+                <p className="text-[12px] text-muted">
+                  Linked: {linkedNames || "None"} ({mp.pct.toFixed(0)}%)
+                </p>
+              </Card>
+            );
+          })}
+        </section>
+      )}
+
+      {/* 3. Team */}
+      {tab === "team" && (
+        <section aria-label="Team" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Users size={18} aria-hidden="true" />
+              <h2 className="text-[18px] font-bold">Team ({team.length})</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAddMemberOpen(true)}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+            >
+              <Plus size={15} aria-hidden="true" />
+              Add member
+            </button>
+          </div>
+
+          {team.map((member) => (
+            <Card key={member.id} className="p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[16px] font-bold text-ink">{member.name}</p>
+                  <p className="text-[13px] font-bold text-amber-dark">
+                    {member.role} · {member.organisation}
+                  </p>
+                  <p className="mt-1.5 text-[13px] leading-snug text-muted">{member.duties}</p>
+                </div>
+                <a
+                  href={`tel:${member.phone.replace(/\s+/g, "")}`}
+                  aria-label={`Call ${member.name}`}
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sand text-ink"
+                >
+                  <Phone size={20} aria-hidden="true" />
+                </a>
+              </div>
+            </Card>
+          ))}
+        </section>
+      )}
+
+      {/* 4. Settings */}
+      {tab === "settings" && (
+        <section aria-label="Settings" className="space-y-4">
+          <Card className="flex items-center gap-3.5 p-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink text-[16px] font-extrabold text-white">
+              {project.user.initials}
+            </span>
+            <div>
+              <p className="text-[16px] font-bold text-ink">{project.user.name}</p>
+              <p className="text-[13px] text-muted">Consultant (RE) · English (v1)</p>
+            </div>
+          </Card>
+
+          <Card className="p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <SettingsIcon size={18} aria-hidden="true" />
+              <h2 className="text-[17px] font-bold">Notifications</h2>
+            </div>
+            <div className="divide-y divide-grey-soft">
+              {(
+                [
+                  ["dprMissing", "DPR missing by 5:00 pm"],
+                  ["dprSubmitted", "DPR submitted"],
+                  ["milestoneOverdue", "Milestone overdue"],
+                  ["activityDelayed", "Activity became Delayed or Critical"],
+                  ["newNotice", "New notice to contractor"],
+                  ["newRevision", "New document revision uploaded"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-2"
+                >
+                  <span className="text-[14px] font-medium text-ink">{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={notifs[key]}
+                    onChange={(e) =>
+                      setNotifs((prev) => ({ ...prev, [key]: e.target.checked }))
+                    }
+                    className="h-5 w-5 accent-orange-2"
+                  />
+                </label>
+              ))}
+            </div>
+          </Card>
+
+          <div className="space-y-3">
+            <Button variant="white" onClick={handleExportData} className="w-full shadow-[0_6px_16px_rgba(214,128,60,0.12)]">
+              <Download size={18} aria-hidden="true" />
+              Export project data
+            </Button>
+            <Button
+              variant="dark"
+              onClick={() => showToast("Signed out (mock mode — auth added in Phase 2).")}
+              className="w-full"
+            >
+              <LogOut size={18} aria-hidden="true" />
+              Sign out
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {/* Add milestone sheet */}
+      <BottomSheet
+        open={addMilestoneOpen}
+        title="Add milestone"
+        onClose={() => setAddMilestoneOpen(false)}
+      >
+        <form onSubmit={handleAddMilestone} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Title *</span>
+            <input
+              type="text"
+              value={msTitle}
+              onChange={(e) => setMsTitle(e.target.value)}
+              placeholder="e.g. External plaster complete"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Due date</span>
+            <input
+              type="date"
+              value={msDue}
+              onChange={(e) => setMsDue(e.target.value)}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <Button type="submit" className="w-full">
+            <CheckCircle2 size={18} aria-hidden="true" />
+            Save milestone
+          </Button>
+        </form>
+      </BottomSheet>
+
+      {/* Add team member sheet */}
+      <BottomSheet
+        open={addMemberOpen}
+        title="Add team member"
+        onClose={() => setAddMemberOpen(false)}
+      >
+        <form onSubmit={handleAddMember} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Name *</span>
+            <input
+              type="text"
+              value={memName}
+              onChange={(e) => setMemName(e.target.value)}
+              placeholder="e.g. Engr. Kamran Ali"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Role</span>
+            <select
+              value={memRole}
+              onChange={(e) => setMemRole(e.target.value as TeamMember["role"])}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            >
+              <option value="Admin / PM">Admin / PM</option>
+              <option value="Consultant (RE)">Consultant (RE)</option>
+              <option value="Site Inspector">Site Inspector</option>
+              <option value="Viewer">Viewer</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Organisation</span>
+            <input
+              type="text"
+              value={memOrg}
+              onChange={(e) => setMemOrg(e.target.value)}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Phone</span>
+            <input
+              type="tel"
+              value={memPhone}
+              onChange={(e) => setMemPhone(e.target.value)}
+              placeholder="+92 300 0000000"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Assigned duties</span>
+            <input
+              type="text"
+              value={memDuties}
+              onChange={(e) => setMemDuties(e.target.value)}
+              placeholder="e.g. Concrete quality checks"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <Button type="submit" className="w-full">
+            Save member
+          </Button>
+        </form>
+      </BottomSheet>
+    </>
+  );
+}
