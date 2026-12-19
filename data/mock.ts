@@ -365,3 +365,120 @@ export const lastUpdates: { id: string; text: string; by: string; when: string }
   { id: "u4", text: "Cube Test Report – Slab: Pass", by: "RE", when: "10 Dec, 2:30 pm" },
   { id: "u5", text: "BOQ Revision 2 confirmed", by: "PM", when: "02 Dec, 9:15 am" },
 ];
+
+// ---- Today's DPR initial mock data (S5.4) ----
+export type MaterialTag = { name: string; status: "available" | "low" };
+export type EquipmentTag = { name: string; status: "working" | "breakdown" };
+
+export type DprActivityRow = {
+  id: string;
+  activityId: string;
+  name: string;
+  skilled: number;
+  unskilled: number;
+  materials: MaterialTag[];
+  equipment: EquipmentTag[];
+};
+
+export const initialDprActivities: DprActivityRow[] = [
+  {
+    id: "dpr-r1",
+    activityId: "a3",
+    name: "Brick masonry in walls",
+    skilled: 8,
+    unskilled: 10,
+    materials: [
+      { name: "Bricks", status: "available" },
+      { name: "Cement", status: "available" },
+      { name: "Sand", status: "available" },
+    ],
+    equipment: [{ name: "Mixer", status: "working" }],
+  },
+  {
+    id: "dpr-r2",
+    activityId: "a2",
+    name: "PCC under footing",
+    skilled: 4,
+    unskilled: 6,
+    materials: [{ name: "Aggregate", status: "available" }],
+    equipment: [{ name: "Vibrator", status: "breakdown" }],
+  },
+  {
+    id: "dpr-r3",
+    activityId: "a6",
+    name: "RCC columns shuttering",
+    skilled: 5,
+    unskilled: 4,
+    materials: [
+      { name: "Timber", status: "available" },
+      { name: "Steel", status: "low" },
+    ],
+    equipment: [],
+  },
+];
+
+export type DprPhoto = {
+  id: string;
+  caption: string;
+  activityName?: string;
+  gps: string;
+  takenAt: string;
+};
+
+export const initialDprPhotos: DprPhoto[] = [
+  {
+    id: "ph1",
+    caption: "East wall brick masonry course 8",
+    activityName: "Brick masonry in walls",
+    gps: "34.0151° N, 71.9747° E",
+    takenAt: "18 Dec 2026 · 09:15",
+  },
+  {
+    id: "ph2",
+    caption: "Column C4 shuttering alignment check",
+    activityName: "RCC columns shuttering",
+    gps: "34.0152° N, 71.9746° E",
+    takenAt: "18 Dec 2026 · 10:02",
+  },
+  {
+    id: "ph3",
+    caption: "Concrete vibrator awaiting repair",
+    activityName: "PCC under footing",
+    gps: "34.0150° N, 71.9748° E",
+    takenAt: "18 Dec 2026 · 10:40",
+  },
+];
+
+export type DprIssue = {
+  id: string;
+  type: "Material" | "Labour" | "Weather" | "Drawings" | "Payment" | "Access" | "Other";
+  description: string;
+  owner: string;
+};
+
+export const initialDprIssues: DprIssue[] = [
+  {
+    id: "iss1",
+    type: "Material",
+    description: "Deformed steel stock is low; next delivery needed before slab pour.",
+    owner: "Contractor",
+  },
+];
+
+export type DprNotice = {
+  id: string;
+  text: string;
+  reference: string;
+  deadline: string;
+  status: "New" | "Repeated" | "Closed";
+};
+
+export const initialDprNotices: DprNotice[] = [
+  {
+    id: "not1",
+    text: "Replace defective concrete vibrator and maintain spare unit on site.",
+    reference: "NTC-011",
+    deadline: "20 Dec 2026",
+    status: "Repeated",
+  },
+];

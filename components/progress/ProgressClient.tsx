@@ -418,7 +418,7 @@ export default function ProgressClient() {
             <thead>
               <tr className="border-b-2 border-grey-soft text-left text-[13px] font-bold text-muted">
                 <th scope="col" className="px-3 py-3 whitespace-nowrap">S.No</th>
-                <th scope="col" className="sticky-col min-w-[168px] px-3 py-3 shadow-[2px_0_6px_rgba(43,36,32,0.05)]">
+                <th scope="col" className="sticky-col min-w-[184px] px-3 py-3 shadow-[2px_0_6px_rgba(43,36,32,0.05)]">
                   Activity
                 </th>
                 <th scope="col" className="px-3 py-3 text-center whitespace-nowrap">Unit</th>
@@ -440,64 +440,71 @@ export default function ProgressClient() {
                 visibleRows.map((row, idx) => {
                   const exceedsBoq = row.done + row.today > row.boqQty;
                   return (
-                    <tr key={row.id} className="border-b border-grey-soft align-top last:border-0">
-                      <td className="px-3 py-3.5 font-bold text-ink">{row.sno}</td>
-                      <td className="sticky-col min-w-[168px] px-3 py-3 shadow-[2px_0_6px_rgba(43,36,32,0.05)]">
-                        <div className="flex items-start justify-between gap-1">
-                          <div>
-                            <p className="font-bold leading-snug text-ink">{row.name}</p>
+                    <tr key={row.id} className="border-b border-grey-soft align-middle last:border-0">
+                      <td className="px-3 py-2.5 font-bold text-ink">{row.sno}</td>
+                      <td className="sticky-col min-w-[184px] px-3 py-2 shadow-[2px_0_6px_rgba(43,36,32,0.05)]">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-bold leading-tight text-ink">{row.name}</p>
                             {row.isExtra && (
-                              <span className="mt-0.5 inline-block rounded-full bg-sand px-2 py-0.5 text-[11px] font-bold text-amber-dark">
+                              <span className="mt-0.5 inline-block rounded-full bg-sand px-1.5 py-0.5 text-[10px] font-bold text-amber-dark">
                                 extra
                               </span>
                             )}
                           </div>
-                          {reorderMode && (
-                            <div className="flex shrink-0 flex-col gap-1">
-                              <button
-                                type="button"
-                                aria-label={`Move ${row.name} up`}
-                                disabled={idx === 0}
-                                onClick={() => moveRow(row.id, -1)}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg bg-grey-soft text-ink disabled:opacity-30"
-                              >
-                                <ArrowUp size={14} aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Move ${row.name} down`}
-                                disabled={idx === visibleRows.length - 1}
-                                onClick={() => moveRow(row.id, 1)}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg bg-grey-soft text-ink disabled:opacity-30"
-                              >
-                                <ArrowDown size={14} aria-hidden="true" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSheet({ type: "boq", row })}
-                            className="inline-flex items-center gap-1 rounded-full bg-grey-soft px-2.5 py-1 text-[11px] font-bold text-ink"
-                          >
-                            <FileText size={11} aria-hidden="true" />
-                            BOQ lines
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSheet({ type: "drawings", row })}
-                            className="inline-flex items-center gap-1 rounded-full bg-sand px-2.5 py-1 text-[11px] font-bold text-ink"
-                          >
-                            <Ruler size={11} aria-hidden="true" />
-                            Drawings
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {reorderMode ? (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label={`Move ${row.name} up`}
+                                  disabled={idx === 0}
+                                  onClick={() => moveRow(row.id, -1)}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-grey-soft text-ink disabled:opacity-30"
+                                >
+                                  <ArrowUp size={13} aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Move ${row.name} down`}
+                                  disabled={idx === visibleRows.length - 1}
+                                  onClick={() => moveRow(row.id, 1)}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-grey-soft text-ink disabled:opacity-30"
+                                >
+                                  <ArrowDown size={13} aria-hidden="true" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label={`BOQ lines for ${row.name}`}
+                                  title="BOQ lines"
+                                  onClick={() => setSheet({ type: "boq", row })}
+                                  className="inline-flex h-6 items-center gap-0.5 rounded-full bg-grey-soft px-1.5 text-[10px] font-bold text-muted hover:text-ink"
+                                >
+                                  <FileText size={10} aria-hidden="true" />
+                                  BOQ
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Drawings for ${row.name}`}
+                                  title="Drawings"
+                                  onClick={() => setSheet({ type: "drawings", row })}
+                                  className="inline-flex h-6 items-center gap-0.5 rounded-full bg-sand/80 px-1.5 text-[10px] font-bold text-muted hover:text-ink"
+                                >
+                                  <Ruler size={10} aria-hidden="true" />
+                                  DWG
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </td>
-                      <td className="px-3 py-3.5 text-center text-muted">{row.unit}</td>
-                      <td className="px-3 py-3.5 text-right font-bold text-ink">{row.boqQty}</td>
-                      <td className="px-3 py-3.5 text-right font-medium text-ink">{row.done}</td>
-                      <td className="px-3 py-2.5 text-center">
+                      <td className="px-3 py-2.5 text-center text-muted">{row.unit}</td>
+                      <td className="px-3 py-2.5 text-right font-bold text-ink">{row.boqQty}</td>
+                      <td className="px-3 py-2.5 text-right font-medium text-ink">{row.done}</td>
+                      <td className="px-3 py-2 text-center">
                         <input
                           type="number"
                           inputMode="decimal"
