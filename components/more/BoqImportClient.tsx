@@ -31,6 +31,8 @@ export default function BoqImportClient() {
   const [fileKind, setFileKind] = useState<FileKind>("Excel (.xlsx)");
   const [fileName, setFileName] = useState("sample-clean-boq.xlsx");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [providerUsed, setProviderUsed] = useState<string>("sample");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [rows, setRows] = useState<BoqReviewRow[]>(initialBoqImportRows);
   const [sourceTotal, setSourceTotal] = useState<number>(mockBoqImportSourceTotal);
@@ -62,24 +64,26 @@ export default function BoqImportClient() {
 
   async function handleExtract() {
     setErrorMsg("");
-    if (selectedFile && fileKind === "Excel (.xlsx)") {
+    if (selectedFile) {
       setBusy(true);
       try {
         const fd = new FormData();
         fd.append("file", selectedFile);
+        if (activeProjectId) fd.append("projectId", activeProjectId);
         const res = await fetch("/api/boq/extract", { method: "POST", body: fd });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-          setErrorMsg(json.error ?? "Could not extract BOQ from Excel file.");
+          setErrorMsg(json.error ?? "Could not extract BOQ from this file.");
           return;
         }
         if (!Array.isArray(json.rows) || json.rows.length === 0) {
-          setErrorMsg(json.warnings?.[0] ?? "No BOQ rows found in this spreadsheet.");
+          setErrorMsg(json.warnings?.[0] ?? "No BOQ rows found in this file.");
           return;
         }
         setRows(json.rows);
         setSourceTotal(json.sourceGrandTotal ?? json.extractedGrandTotal);
         setSectionChecks(json.sectionChecks ?? []);
+        setProviderUsed(json.provider ?? "extractor");
         setActiveRowId(json.rows[0]?.id ?? "");
         setStep("review");
       } finally {
@@ -215,7 +219,17 @@ export default function BoqImportClient() {
                 onChange={(e) => {
                   const f = e.target.files?.[0] ?? null;
                   setSelectedFile(f);
-                  if (f) setFileName(f.name);
+                  if (previewUrl) URL.revokeObjectURL(previewUrl);
+                  if (f) {
+                    setFileName(f.name);
+                    if (f.type.startsWith("image/") || f.type === "application/pdf") {
+                      setPreviewUrl(URL.createObjectURL(f));
+                    } else {
+                      setPreviewUrl(null);
+                    }
+                  } else {
+                    setPreviewUrl(null);
+                  }
                   setErrorMsg("");
                 }}
                 className="sr-only"
@@ -249,14 +263,29 @@ export default function BoqImportClient() {
       {/* STEP 2: Editable review table beside source */}
       {step === "review" && (
         <div className="space-y-4">
-          {/* Source preview card (tapping a row highlights its source line) */}
+          {/* Source preview card (shows uploaded image/PDF or original rows beside the review table) */}
           <Card className="p-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="text-[13px] font-bold uppercase tracking-wide text-muted">
                 Source preview · {fileName}
               </p>
-              <Tag>{fileKind}</Tag>
+              <Tag>{providerUsed !== "sample" ? providerUsed : fileKind}</Tag>
             </div>
+            {previewUrl && selectedFile?.type.startsWith("image/") && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={previewUrl}
+                alt={`Original BOQ photo ${fileName}`}
+                className="mb-3 max-h-[260px] w-full rounded-2xl border border-grey object-contain bg-white"
+              />
+            )}
+            {previewUrl && selectedFile?.type === "application/pdf" && (
+              <iframe
+                src={previewUrl}
+                title={`Original BOQ PDF ${fileName}`}
+                className="mb-3 h-[260px] w-full rounded-2xl border border-grey bg-white"
+              />
+            )}
             <div className="space-y-1.5 rounded-2xl bg-grey-soft/80 p-3 font-mono text-[11px] leading-relaxed text-ink">
               {rows.map((r) => (
                 <p
