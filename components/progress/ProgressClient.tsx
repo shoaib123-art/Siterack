@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   FileText,
@@ -11,7 +12,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import CounterChip from "@/components/ui/CounterChip";
@@ -20,7 +22,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import StatusChip from "@/components/ui/StatusChip";
 import UndoToast from "@/components/ui/UndoToast";
 import { activities as initialActivities, TODAY, type Activity } from "@/data/mock";
-import { activityStatus, percentDone } from "@/lib/status";
+import { activityStatus, percentDone, plannedPercent } from "@/lib/status";
 
 type FilterKey = "all" | "not_started" | "in_progress" | "delayed" | "completed";
 
@@ -49,16 +51,92 @@ function formatMillions(rs: number) {
 }
 
 export default function ProgressClient() {
+  const { user, activeProjectId } = useProject();
   const [rows, setRows] = useState<TrackRow[]>(() =>
     initialActivities.map((a) => ({
       ...a,
       boqDescription: `BOQ Item ${a.sno}.01 — ${a.name} (${a.section}), complete as per drawings and technical specifications.`,
     })),
   );
+  const [unassignedBoqCount, setUnassignedBoqCount] = useState(0);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [reorderMode, setReorderMode] = useState(false);
   const [toast, setToast] = useState("");
   const [undoSnapshot, setUndoSnapshot] = useState<TrackRow[] | null>(null);
+
+  // Load real activities & progress from Supabase when signed in with an active project
+  useEffect(() => {
+    if (!user || !activeProjectId) return;
+    let cancelled = false;
+    fetch(`/api/activities?projectId=${encodeURIComponent(activeProjectId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json || cancelled || !Array.isArray(json.activities)) return;
+        setUnassignedBoqCount(Number(json.unassignedBoqCount ?? 0));
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const mapped: TrackRow[] = json.activities.map(
+          (
+            a: {
+              id: string;
+              sort_order: number;
+              name: string;
+              section: string;
+              unit: string;
+              boq_qty: number;
+              rate: number;
+              done: number;
+              planned_start?: string;
+              planned_finish?: string;
+              is_extra?: boolean;
+              on_hold_reason?: string;
+              boqLines?: { item_no: string; description: string }[];
+            },
+            idx: number,
+          ) => {
+            const start = a.planned_start ?? todayIso;
+            const finish = a.planned_finish ?? "2027-03-30";
+            const plannedPct = plannedPercent(start, finish, todayIso);
+            const pct = percentDone(Number(a.done || 0), 0, Number(a.boq_qty || 0));
+            const status = activityStatus({
+              pct,
+              plannedPct,
+              finish,
+              todayIso,
+              onHold: Boolean(a.on_hold_reason),
+            });
+            const boqDesc =
+              a.boqLines && a.boqLines.length > 0
+                ? a.boqLines.map((b) => `[${b.item_no}] ${b.description}`).join(" | ")
+                : `Tracking sheet activity (${a.section})`;
+            return {
+              id: a.id,
+              sno: a.sort_order || idx + 1,
+              name: a.name,
+              unit: a.unit,
+              boqQty: Number(a.boq_qty || 0),
+              done: Number(a.done || 0),
+              today: 0,
+              rate: Number(a.rate || 0),
+              section: a.section,
+              start,
+              finish,
+              pct,
+              plannedPct,
+              status,
+              isExtra: Boolean(a.is_extra),
+              boqDescription: boqDesc,
+            };
+          },
+        );
+        setRows(mapped);
+      })
+      .catch(() => {
+        // Offline fallback keeps current rows
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeProjectId]);
 
   // Active bottom sheet
   const [sheet, setSheet] = useState<
@@ -130,7 +208,7 @@ export default function ProgressClient() {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, overrunReason: reason } : r)));
   }
 
-  function handleSaveToday() {
+  async function handleSaveToday() {
     // SPEC S5.3: Cumulative quantity cannot exceed BOQ quantity without a typed reason.
     const missingReason = activeRows.find(
       (r) => r.today > 0 && r.done + r.today > r.boqQty && !r.overrunReason?.trim(),
@@ -140,10 +218,30 @@ export default function ProgressClient() {
       return;
     }
 
-    const updatedCount = activeRows.filter((r) => r.today > 0).length;
-    if (updatedCount === 0) {
+    const toSave = activeRows.filter((r) => r.today > 0);
+    if (toSave.length === 0) {
       showToast("Enter a quantity in an orange box first.");
       return;
+    }
+
+    if (user && activeProjectId) {
+      const res = await fetch("/api/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: activeProjectId,
+          entries: toSave.map((r) => ({
+            activityId: r.id,
+            qty: r.today,
+            overrunReason: r.overrunReason,
+          })),
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error ?? "Could not save quantities.");
+        return;
+      }
     }
 
     setRows((prev) =>
@@ -151,7 +249,9 @@ export default function ProgressClient() {
         r.today > 0 ? recalc({ ...r, done: Number((r.done + r.today).toFixed(2)), today: 0 }) : r,
       ),
     );
-    showToast(`Saved today’s quantities for ${updatedCount} ${updatedCount === 1 ? "activity" : "activities"}.`);
+    showToast(
+      `Saved today’s quantities for ${toSave.length} ${toSave.length === 1 ? "activity" : "activities"}${user ? " to database" : ""}.`,
+    );
   }
 
   function moveRow(id: string, dir: -1 | 1) {
@@ -166,15 +266,37 @@ export default function ProgressClient() {
     });
   }
 
-  function handleAddActivity(e: React.FormEvent) {
+  async function handleAddActivity(e: React.FormEvent) {
     e.preventDefault();
     const qty = Number(newBoqQty);
     if (!newName.trim() || Number.isNaN(qty) || qty <= 0) {
       setSheetError("Enter an activity name and a BOQ quantity above 0.");
       return;
     }
+    let createdId = `a-${Date.now()}`;
+    if (user && activeProjectId) {
+      const res = await fetch("/api/activities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: activeProjectId,
+          name: newName.trim(),
+          unit: newUnit,
+          boqQty: qty,
+          section: newSection,
+          isExtra: newIsExtra,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setSheetError(err.error ?? "Could not save activity.");
+        return;
+      }
+      const json = await res.json();
+      if (json.activity?.id) createdId = json.activity.id;
+    }
     const created: TrackRow = recalc({
-      id: `a-${Date.now()}`,
+      id: createdId,
       sno: rows.length + 1,
       name: newName.trim(),
       unit: newUnit,
@@ -201,11 +323,23 @@ export default function ProgressClient() {
     showToast(`Added "${created.name}".`);
   }
 
-  function handleRenameActivity(e: React.FormEvent) {
+  async function handleRenameActivity(e: React.FormEvent) {
     e.preventDefault();
     if (!renameValue.trim()) {
       setSheetError("Enter the new name.");
       return;
+    }
+    if (user && activeProjectId) {
+      const res = await fetch(`/api/activities/${encodeURIComponent(selectedId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: renameValue.trim() }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setSheetError(err.error ?? "Could not rename activity.");
+        return;
+      }
     }
     setRows((prev) =>
       prev.map((r) => (r.id === selectedId ? { ...r, name: renameValue.trim() } : r)),
@@ -215,7 +349,7 @@ export default function ProgressClient() {
     showToast("Activity renamed.");
   }
 
-  function handleDeleteOrArchive(e: React.FormEvent) {
+  async function handleDeleteOrArchive(e: React.FormEvent) {
     e.preventDefault();
     const target = activeRows.find((r) => r.id === selectedId);
     if (!target) return;
@@ -223,6 +357,20 @@ export default function ProgressClient() {
     if (hasProgress && !archiveReason.trim()) {
       setSheetError("Activities with recorded progress cannot be deleted — type a reason to archive.");
       return;
+    }
+    if (user && activeProjectId) {
+      const res = hasProgress
+        ? await fetch(`/api/activities/${encodeURIComponent(target.id)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ archived: true, archive_reason: archiveReason.trim() }),
+          })
+        : await fetch(`/api/activities/${encodeURIComponent(target.id)}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setSheetError(err.error ?? "Could not update activity.");
+        return;
+      }
     }
     const previous = rows;
     if (hasProgress) {
@@ -407,6 +555,18 @@ export default function ProgressClient() {
           Delete
         </button>
       </div>
+
+      {unassignedBoqCount > 0 && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center gap-2 rounded-2xl bg-st-delayed px-4 py-3 text-[13px] font-bold text-ink"
+        >
+          <AlertTriangle size={17} aria-hidden="true" className="shrink-0" />
+          <span>
+            {unassignedBoqCount} BOQ {unassignedBoqCount === 1 ? "line is" : "lines are"} not assigned to an activity — assign them so totals always match the BOQ.
+          </span>
+        </div>
+      )}
 
       <UndoToast
         message={toast}
