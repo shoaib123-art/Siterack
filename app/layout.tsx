@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Manrope } from "next/font/google";
 import "./globals.css";
-import BottomBar from "@/components/ui/BottomBar";
+import AppShell from "@/components/desktop/DesktopShell";
 import PwaRegister from "@/components/ui/PwaRegister";
 
 const manrope = Manrope({
@@ -38,11 +38,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${manrope.variable} h-full antialiased`}>
       <body>
-        <div className="relative mx-auto min-h-dvh w-full max-w-[430px]">
-          <PwaRegister />
-          <main className="px-5 pb-36 pt-6">{children}</main>
-          <BottomBar />
-        </div>
+        <PwaRegister />
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

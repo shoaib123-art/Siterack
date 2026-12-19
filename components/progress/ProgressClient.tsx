@@ -542,8 +542,24 @@ export default function ProgressClient() {
         </div>
       </div>
 
-      {/* Save today's quantities button (matches design/progress.png) */}
-      <div className="mt-5 flex justify-end">
+      {/* Save today's quantities button (matches design/progress.png) + desktop export buttons */}
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+        <div className="hidden gap-2 lg:flex">
+          <Button
+            variant="white"
+            onClick={() => showToast("Exported tracking sheet to Excel (.xlsx) — mock.")}
+            className="min-h-[54px] px-5 text-[14px] shadow-[0_6px_16px_rgba(214,128,60,0.12)]"
+          >
+            Export Excel
+          </Button>
+          <Button
+            variant="soft"
+            onClick={() => showToast("Exported tracking sheet to PDF — mock.")}
+            className="min-h-[54px] px-5 text-[14px]"
+          >
+            Export PDF
+          </Button>
+        </div>
         <Button onClick={handleSaveToday} className="min-h-[54px] px-7">
           Save today’s quantities
         </Button>

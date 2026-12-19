@@ -651,3 +651,197 @@ export const initialBoqImportRows: BoqReviewRow[] = [
     sourceLine: "8 | Providing and laying RCC 1:1.5:3 (3000 PSI)... | M³ | 880.00 | 21,000.00 | 18,480,000.00",
   },
 ];
+
+// ---- Desktop Web Dashboard mock data (SPEC S13) ----
+export type PortfolioProject = {
+  id: string;
+  name: string;
+  code: string;
+  district: string;
+  sitesCount: number;
+  progressPct: number;
+  plannedPct: number;
+  status: Status;
+  lastDprDate: string;
+  dprsToday: number;
+  dprsExpected: number;
+  openNotices: number;
+  mapX: number; // % position on site map
+  mapY: number;
+};
+
+export const portfolioProjects: PortfolioProject[] = [
+  {
+    id: "p1",
+    name: "Primary School Reconstruction · Site 12",
+    code: "KP-HCIP-P08-S12",
+    district: "Nowshera",
+    sitesCount: 10,
+    progressPct: Math.round(summary.overallPct * 10) / 10,
+    plannedPct: 74,
+    status: "delayed",
+    lastDprDate: "18 Dec 2026",
+    dprsToday: 8,
+    dprsExpected: 10,
+    openNotices: 2,
+    mapX: 34,
+    mapY: 36,
+  },
+  {
+    id: "p2",
+    name: "Upgradation of 05 Primary Schools · Pkg 10",
+    code: "KP-HCIP-P10",
+    district: "Peshawar",
+    sitesCount: 5,
+    progressPct: 78.4,
+    plannedPct: 75,
+    status: "in_progress",
+    lastDprDate: "18 Dec 2026",
+    dprsToday: 5,
+    dprsExpected: 5,
+    openNotices: 0,
+    mapX: 18,
+    mapY: 56,
+  },
+  {
+    id: "p3",
+    name: "24 Additional Classrooms · Pkg 07",
+    code: "KP-HCIP-P07",
+    district: "Nowshera",
+    sitesCount: 9,
+    progressPct: 31.2,
+    plannedPct: 60,
+    status: "critical",
+    lastDprDate: "16 Dec 2026",
+    dprsToday: 5,
+    dprsExpected: 9,
+    openNotices: 4,
+    mapX: 42,
+    mapY: 66,
+  },
+  {
+    id: "p4",
+    name: "5 P2M Schools & 01 ACR · Pkg 16",
+    code: "KP-HCIP-P16",
+    district: "Nowshera",
+    sitesCount: 6,
+    progressPct: 92.5,
+    plannedPct: 88,
+    status: "completed",
+    lastDprDate: "18 Dec 2026",
+    dprsToday: 6,
+    dprsExpected: 6,
+    openNotices: 0,
+    mapX: 24,
+    mapY: 26,
+  },
+];
+
+export const monthlyPortfolioTrend = [
+  { month: "Jan", pct: 18 },
+  { month: "Feb", pct: 24 },
+  { month: "Mar", pct: 31 },
+  { month: "Apr", pct: 38 },
+  { month: "May", pct: 46 },
+  { month: "Jun", pct: 52 },
+  { month: "Jul", pct: 61 },
+  { month: "Aug", pct: 58 },
+  { month: "Sep", pct: 64 },
+  { month: "Oct", pct: 68 },
+  { month: "Nov", pct: 71 },
+  { month: "Dec", pct: 61 },
+];
+
+export type DprReportRecord = {
+  id: string;
+  reportNo: string;
+  date: string;
+  project: string;
+  site: string;
+  district: string;
+  author: string;
+  checkin: "Inside geofence" | "Away from site";
+  siteStatus: "Working" | "Partly working" | "Stopped";
+  skilled: number;
+  unskilled: number;
+  docId: string;
+};
+
+export const dprReportsList: DprReportRecord[] = [
+  {
+    id: "dr1",
+    reportNo: "DPR-045",
+    date: "18 Dec 2026",
+    project: "Primary School Reconstruction",
+    site: "Site 12 · Pabbi",
+    district: "Nowshera",
+    author: "Engr. Tariq Mahmood",
+    checkin: "Inside geofence",
+    siteStatus: "Working",
+    skilled: 17,
+    unskilled: 20,
+    docId: "d5",
+  },
+  {
+    id: "dr2",
+    reportNo: "DPR-044",
+    date: "17 Dec 2026",
+    project: "Primary School Reconstruction",
+    site: "Site 12 · Pabbi",
+    district: "Nowshera",
+    author: "Engr. Tariq Mahmood",
+    checkin: "Inside geofence",
+    siteStatus: "Working",
+    skilled: 16,
+    unskilled: 19,
+    docId: "d5",
+  },
+  {
+    id: "dr3",
+    reportNo: "DPR-039",
+    date: "18 Dec 2026",
+    project: "Upgradation of 05 Primary Schools",
+    site: "GPS Hayatabad",
+    district: "Peshawar",
+    author: "Bilal Ahmed",
+    checkin: "Inside geofence",
+    siteStatus: "Working",
+    skilled: 14,
+    unskilled: 18,
+    docId: "d5",
+  },
+  {
+    id: "dr4",
+    reportNo: "DPR-028",
+    date: "18 Dec 2026",
+    project: "24 Additional Classrooms · Pkg 07",
+    site: "GGPS Akora Khattak",
+    district: "Nowshera",
+    author: "Engr. Kamran Ali",
+    checkin: "Away from site",
+    siteStatus: "Partly working",
+    skilled: 6,
+    unskilled: 9,
+    docId: "d5",
+  },
+  {
+    id: "dr5",
+    reportNo: "DPR-061",
+    date: "18 Dec 2026",
+    project: "5 P2M Schools & 01 ACR · Pkg 16",
+    site: "GGPS WAPDA Colony",
+    district: "Nowshera",
+    author: "Engr. Shoaib Khan",
+    checkin: "Inside geofence",
+    siteStatus: "Working",
+    skilled: 22,
+    unskilled: 28,
+    docId: "d5",
+  },
+];
+
+export const missingDprSites = [
+  { id: "ms1", site: "Site 09 · Risalpur", project: "Primary School Reconstruction", inspector: "Bilal Ahmed", lastDpr: "16 Dec 2026" },
+  { id: "ms2", site: "GPS Jehangira", project: "24 Additional Classrooms · Pkg 07", inspector: "Engr. Kamran Ali", lastDpr: "15 Dec 2026" },
+  { id: "ms3", site: "GGPS Taru Jabba", project: "24 Additional Classrooms · Pkg 07", inspector: "Engr. Kamran Ali", lastDpr: "16 Dec 2026" },
+];

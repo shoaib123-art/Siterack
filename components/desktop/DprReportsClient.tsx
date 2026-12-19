@@ -1,0 +1,143 @@
+"use client";
+
+import { AlertTriangle, Download, FileText } from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Tag from "@/components/ui/Tag";
+import { dprReportsList, missingDprSites } from "@/data/mock";
+
+export default function DprReportsClient() {
+  const [district, setDistrict] = useState("All");
+  const [checkinFilter, setCheckinFilter] = useState("All");
+  const [exported, setExported] = useState(false);
+
+  const filtered = useMemo(() => {
+    return dprReportsList.filter((d) => {
+      const okDist = district === "All" || d.district === district;
+      const okCheck = checkinFilter === "All" || d.checkin === checkinFilter;
+      return okDist && okCheck;
+    });
+  }, [district, checkinFilter]);
+
+  return (
+    <div className="space-y-6">
+      {/* Sites with missing DPRs alert card */}
+      <Card className="border-2 border-st-critical bg-white p-5">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-st-critical text-ink">
+              <AlertTriangle size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-[17px] font-extrabold text-ink">
+                Sites with Missing DPRs Today ({missingDprSites.length})
+              </h2>
+              <p className="text-[13px] text-muted">Deadline 5:00 pm · follow up with assigned inspector</p>
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {missingDprSites.map((m) => (
+            <div key={m.id} className="rounded-2xl bg-cream p-3.5">
+              <p className="font-bold text-ink">{m.site}</p>
+              <p className="text-[12px] text-muted">{m.project}</p>
+              <p className="mt-1.5 text-[12px] font-bold text-deep-2">
+                Inspector: {m.inspector} · Last DPR {m.lastDpr}
+              </p>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* DPR Reports Table */}
+      <Card className="p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[18px] font-extrabold text-ink">Submitted DPR Reports</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by district"
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              className="min-h-11 rounded-full bg-grey-soft px-4 text-[13px] font-bold text-ink"
+            >
+              <option value="All">All districts</option>
+              <option value="Nowshera">Nowshera</option>
+              <option value="Peshawar">Peshawar</option>
+            </select>
+            <select
+              aria-label="Filter by check-in result"
+              value={checkinFilter}
+              onChange={(e) => setCheckinFilter(e.target.value)}
+              className="min-h-11 rounded-full bg-grey-soft px-4 text-[13px] font-bold text-ink"
+            >
+              <option value="All">All check-ins</option>
+              <option value="Inside geofence">Inside geofence</option>
+              <option value="Away from site">Away from site</option>
+            </select>
+            <Button
+              onClick={() => {
+                setExported(true);
+                setTimeout(() => setExported(false), 3000);
+              }}
+              className="min-h-11 px-4 text-[13px]"
+            >
+              <Download size={15} aria-hidden="true" />
+              {exported ? "Exported CSV ✓" : "Export table"}
+            </Button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-[14px]">
+            <thead>
+              <tr className="border-b-2 border-grey-soft text-[12px] font-bold uppercase text-muted">
+                <th className="py-3 pr-4">Date &amp; No.</th>
+                <th className="px-4 py-3">Site</th>
+                <th className="px-4 py-3">Author</th>
+                <th className="px-4 py-3">Check-in</th>
+                <th className="px-4 py-3">Site status</th>
+                <th className="px-4 py-3 text-right">Skilled</th>
+                <th className="px-4 py-3 text-right">Unskilled</th>
+                <th className="py-3 pl-4 text-right">PDF</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-grey-soft">
+              {filtered.map((d) => (
+                <tr key={d.id} className="hover:bg-cream/60">
+                  <td className="py-3.5 pr-4">
+                    <p className="font-bold text-ink">{d.reportNo}</p>
+                    <p className="text-[12px] text-muted">{d.date}</p>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <p className="font-bold text-ink">{d.site}</p>
+                    <p className="text-[12px] text-muted">{d.project}</p>
+                  </td>
+                  <td className="px-4 py-3.5 text-ink">{d.author}</td>
+                  <td className="px-4 py-3.5">
+                    <Tag tone={d.checkin === "Inside geofence" ? "green" : "red"}>{d.checkin}</Tag>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <Tag tone={d.siteStatus === "Working" ? "green" : "amber"}>{d.siteStatus}</Tag>
+                  </td>
+                  <td className="px-4 py-3.5 text-right font-extrabold text-ink">{d.skilled}</td>
+                  <td className="px-4 py-3.5 text-right font-extrabold text-ink">{d.unskilled}</td>
+                  <td className="py-3.5 pl-4 text-right">
+                    <Link
+                      href={`/project-data/${d.docId}`}
+                      className="inline-flex min-h-10 items-center gap-1 rounded-full bg-sand px-3 text-[12px] font-bold text-ink"
+                    >
+                      <FileText size={13} aria-hidden="true" />
+                      PDF
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}

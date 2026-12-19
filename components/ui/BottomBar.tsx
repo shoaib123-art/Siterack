@@ -18,7 +18,7 @@ export default function BottomBar() {
   return (
     <nav
       aria-label="Main"
-      className="fixed bottom-6 left-1/2 z-40 w-[calc(100%-40px)] max-w-[390px] -translate-x-1/2 rounded-full bg-white px-2 py-2 shadow-[0_12px_30px_rgba(214,128,60,0.2)]"
+      className="fixed bottom-6 left-1/2 z-40 w-[calc(100%-40px)] max-w-[390px] -translate-x-1/2 rounded-full bg-white px-2 py-2 shadow-[0_12px_30px_rgba(214,128,60,0.2)] lg:hidden"
     >
       <ul className="flex items-center justify-between">
         {TABS.map(({ href, label, Icon }) => {

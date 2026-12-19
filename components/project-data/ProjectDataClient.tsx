@@ -37,6 +37,7 @@ export default function ProjectDataClient() {
   const [docs, setDocs] = useState<MockDocument[]>(initialDocuments);
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<"All" | DocCategory>("All");
+  const [previewDocId, setPreviewDocId] = useState<string>(initialDocuments[0]?.id ?? "d1");
   const [uploadOpen, setUploadOpen] = useState(false);
 
   // Upload form state (mock in-memory only)
@@ -127,19 +128,24 @@ export default function ProjectDataClient() {
 
   return (
     <>
-      <PageHeader
-        title="Project Data"
-        action={
-          <button
-            type="button"
-            aria-label="Upload document"
-            onClick={() => setUploadOpen(true)}
-            className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-[0_6px_16px_rgba(214,128,60,0.13)]"
-          >
-            <Upload size={22} strokeWidth={1.9} aria-hidden="true" />
-          </button>
-        }
-      />
+      <div className="lg:hidden">
+        <PageHeader
+          title="Project Data"
+          action={
+            <button
+              type="button"
+              aria-label="Upload document"
+              onClick={() => setUploadOpen(true)}
+              className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-[0_6px_16px_rgba(214,128,60,0.13)]"
+            >
+              <Upload size={22} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          }
+        />
+      </div>
+
+      <div className="lg:grid lg:grid-cols-12 lg:gap-6">
+        <div className="lg:col-span-7">
 
       {/* Search box */}
       <label className="relative mb-4 block">
@@ -240,6 +246,7 @@ export default function ProjectDataClient() {
                 <li key={doc.id}>
                   <Link
                     href={`/project-data/${doc.id}`}
+                    onMouseEnter={() => setPreviewDocId(doc.id)}
                     className="flex min-h-[76px] items-center gap-3.5 rounded-[24px] bg-white p-3.5 shadow-[0_8px_22px_rgba(214,128,60,0.13)]"
                   >
                     <IconTile icon={FileText} tone="sand" className="h-12 w-12" />
@@ -259,6 +266,56 @@ export default function ProjectDataClient() {
           </ul>
         )}
       </section>
+        </div>
+
+        {/* Desktop-only Preview Pane & Revision History (>= 1024 px) */}
+        <aside className="hidden lg:col-span-5 lg:block">
+          {(() => {
+            const active = docs.find((d) => d.id === previewDocId) ?? docs[0];
+            if (!active) return null;
+            const firstPage = active.pages[0];
+            return (
+              <div className="sticky top-24 space-y-4">
+                <div className="rounded-[24px] bg-white p-5 shadow-[0_8px_22px_rgba(214,128,60,0.13)]">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold uppercase tracking-wide text-muted">
+                      Preview Pane
+                    </span>
+                    <Button onClick={() => setUploadOpen(true)} className="min-h-10 px-4 text-[13px]">
+                      <Upload size={14} aria-hidden="true" />
+                      Bulk upload
+                    </Button>
+                  </div>
+                  <h3 className="text-[18px] font-extrabold text-ink">{active.title}</h3>
+                  <p className="mt-0.5 text-[13px] text-muted">
+                    {active.category} · {active.revision ?? "Rev 1"} · {active.date}
+                  </p>
+                  {firstPage && (
+                    <div className="mt-4 rounded-2xl bg-cream p-4">
+                      <p className="font-bold text-ink">{firstPage.title}</p>
+                      <p className="mt-1 text-[13px] text-muted">{firstPage.summary}</p>
+                      <ul className="mt-3 space-y-1.5 text-[13px] text-ink">
+                        {firstPage.lines.map((line, i) => (
+                          <li key={i}>• {line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <div className="mt-4 flex items-center justify-between border-t border-grey-soft pt-3 text-[12px] text-muted">
+                    <span>Revision history: {active.revision ?? "Rev 1"} (current)</span>
+                    <Link
+                      href={`/project-data/${active.id}`}
+                      className="font-bold text-amber-dark hover:underline"
+                    >
+                      Open full viewer →
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </aside>
+      </div>
 
       {/* Upload bottom sheet */}
       <BottomSheet open={uploadOpen} title="Upload document" onClose={() => setUploadOpen(false)}>

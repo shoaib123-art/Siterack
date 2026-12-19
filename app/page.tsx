@@ -10,6 +10,7 @@ import DonutChart from "@/components/home/DonutChart";
 import SectionBars from "@/components/home/SectionBars";
 import WeeklyLine from "@/components/home/WeeklyLine";
 import LastUpdates from "@/components/home/LastUpdates";
+import PortfolioDashboard from "@/components/desktop/PortfolioDashboard";
 import { activities, lastUpdates, pinned, project, statusCounts, summary, weeklyProgress } from "@/data/mock";
 
 // Progress per work section = share of BOQ amount executed (S5.3 weighting).
@@ -40,6 +41,13 @@ function SectionTitle({ title, href }: { title: string; href?: string }) {
 export default function HomePage() {
   return (
     <>
+      {/* Desktop Portfolio Dashboard (>= 1024 px) */}
+      <div className="hidden lg:block">
+        <PortfolioDashboard />
+      </div>
+
+      {/* Phone Home Screen (< 1024 px): completely unchanged */}
+      <div className="lg:hidden">
       {/* 1. Header */}
       <header className="mb-5 flex items-center justify-between">
         <Logo />
@@ -145,6 +153,7 @@ export default function HomePage() {
       <Card className="p-5">
         <LastUpdates items={lastUpdates} />
       </Card>
+      </div>
     </>
   );
 }
