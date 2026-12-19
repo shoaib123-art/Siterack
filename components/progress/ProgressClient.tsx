@@ -1,0 +1,811 @@
+"use client";
+
+import {
+  ArrowDown,
+  ArrowUp,
+  FileText,
+  GitMerge,
+  Pencil,
+  Plus,
+  Ruler,
+  Trash2,
+} from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import BottomSheet from "@/components/ui/BottomSheet";
+import Button from "@/components/ui/Button";
+import CounterChip from "@/components/ui/CounterChip";
+import PageHeader from "@/components/ui/PageHeader";
+import StatusChip from "@/components/ui/StatusChip";
+import { activities as initialActivities, TODAY, type Activity } from "@/data/mock";
+import { activityStatus, percentDone } from "@/lib/status";
+
+type FilterKey = "all" | "not_started" | "in_progress" | "delayed" | "completed";
+
+type TrackRow = Activity & {
+  isExtra?: boolean;
+  archived?: boolean;
+  archiveReason?: string;
+  overrunReason?: string;
+  boqDescription: string;
+};
+
+function recalc(row: TrackRow): TrackRow {
+  const pct = percentDone(row.done, row.today, row.boqQty);
+  const status = activityStatus({
+    pct,
+    plannedPct: row.plannedPct,
+    finish: row.finish,
+    todayIso: TODAY,
+    onHold: row.onHold,
+  });
+  return { ...row, pct, status };
+}
+
+function formatMillions(rs: number) {
+  return `Rs ${(rs / 1_000_000).toFixed(1)}M`;
+}
+
+export default function ProgressClient() {
+  const [rows, setRows] = useState<TrackRow[]>(() =>
+    initialActivities.map((a) => ({
+      ...a,
+      boqDescription: `BOQ Item ${a.sno}.01 — ${a.name} (${a.section}), complete as per drawings and technical specifications.`,
+    })),
+  );
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [reorderMode, setReorderMode] = useState(false);
+  const [toast, setToast] = useState("");
+
+  // Active bottom sheet
+  const [sheet, setSheet] = useState<
+    | null
+    | { type: "boq"; row: TrackRow }
+    | { type: "drawings"; row: TrackRow }
+    | { type: "add" }
+    | { type: "rename" }
+    | { type: "delete" }
+    | { type: "merge" }
+  >(null);
+
+  // Form states for sheets
+  const [newName, setNewName] = useState("");
+  const [newUnit, setNewUnit] = useState("cum");
+  const [newBoqQty, setNewBoqQty] = useState("50");
+  const [newSection, setNewSection] = useState("Superstructure");
+  const [newIsExtra, setNewIsExtra] = useState(true);
+
+  const [selectedId, setSelectedId] = useState<string>(initialActivities[0]?.id ?? "");
+  const [renameValue, setRenameValue] = useState("");
+  const [archiveReason, setArchiveReason] = useState("");
+  const [mergeTargetId, setMergeTargetId] = useState<string>(initialActivities[1]?.id ?? "");
+  const [sheetError, setSheetError] = useState("");
+
+  const activeRows = useMemo(() => rows.filter((r) => !r.archived), [rows]);
+
+  const counts = useMemo(() => {
+    return {
+      not_started: activeRows.filter((r) => r.status === "not_started").length,
+      in_progress: activeRows.filter((r) => r.status === "in_progress").length,
+      delayed: activeRows.filter((r) => r.status === "delayed" || r.status === "critical").length,
+      completed: activeRows.filter((r) => r.status === "completed").length,
+    };
+  }, [activeRows]);
+
+  const totals = useMemo(() => {
+    const totalRs = activeRows.reduce((s, r) => s + r.boqQty * r.rate, 0);
+    const earnedRs = activeRows.reduce((s, r) => s + Math.min(r.done + r.today, r.boqQty) * r.rate, 0);
+    return { earnedRs, totalRs };
+  }, [activeRows]);
+
+  const visibleRows = useMemo(() => {
+    if (filter === "all") return activeRows;
+    if (filter === "delayed") {
+      return activeRows.filter((r) => r.status === "delayed" || r.status === "critical");
+    }
+    return activeRows.filter((r) => r.status === filter);
+  }, [activeRows, filter]);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3500);
+  }
+
+  function handleTodayChange(id: string, raw: string) {
+    const parsed = raw === "" ? 0 : Number(raw);
+    if (Number.isNaN(parsed) || parsed < 0) return;
+    setRows((prev) =>
+      prev.map((r) => (r.id === id ? recalc({ ...r, today: parsed }) : r)),
+    );
+  }
+
+  function handleOverrunReasonChange(id: string, reason: string) {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, overrunReason: reason } : r)));
+  }
+
+  function handleSaveToday() {
+    // SPEC S5.3: Cumulative quantity cannot exceed BOQ quantity without a typed reason.
+    const missingReason = activeRows.find(
+      (r) => r.today > 0 && r.done + r.today > r.boqQty && !r.overrunReason?.trim(),
+    );
+    if (missingReason) {
+      showToast(`Enter a reason before exceeding BOQ qty on "${missingReason.name}".`);
+      return;
+    }
+
+    const updatedCount = activeRows.filter((r) => r.today > 0).length;
+    if (updatedCount === 0) {
+      showToast("Enter a quantity in an orange box first.");
+      return;
+    }
+
+    setRows((prev) =>
+      prev.map((r) =>
+        r.today > 0 ? recalc({ ...r, done: Number((r.done + r.today).toFixed(2)), today: 0 }) : r,
+      ),
+    );
+    showToast(`Saved today’s quantities for ${updatedCount} ${updatedCount === 1 ? "activity" : "activities"}.`);
+  }
+
+  function moveRow(id: string, dir: -1 | 1) {
+    setRows((prev) => {
+      const idx = prev.findIndex((r) => r.id === id);
+      const nextIdx = idx + dir;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy.map((r, i) => ({ ...r, sno: i + 1 }));
+    });
+  }
+
+  function handleAddActivity(e: React.FormEvent) {
+    e.preventDefault();
+    const qty = Number(newBoqQty);
+    if (!newName.trim() || Number.isNaN(qty) || qty <= 0) {
+      setSheetError("Enter an activity name and a BOQ quantity above 0.");
+      return;
+    }
+    const created: TrackRow = recalc({
+      id: `a-${Date.now()}`,
+      sno: rows.length + 1,
+      name: newName.trim(),
+      unit: newUnit,
+      boqQty: qty,
+      done: 0,
+      today: 0,
+      rate: newIsExtra ? 0 : 1000,
+      section: newSection,
+      start: TODAY,
+      finish: "2027-03-30",
+      pct: 0,
+      plannedPct: 0,
+      status: "not_started",
+      isExtra: newIsExtra,
+      boqDescription: newIsExtra
+        ? "Extra site activity (not in original BOQ)."
+        : `Linked BOQ item for ${newName.trim()}.`,
+    });
+    setRows((prev) => [...prev, created].map((r, i) => ({ ...r, sno: i + 1 })));
+    setNewName("");
+    setNewBoqQty("50");
+    setSheetError("");
+    setSheet(null);
+    showToast(`Added "${created.name}".`);
+  }
+
+  function handleRenameActivity(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renameValue.trim()) {
+      setSheetError("Enter the new name.");
+      return;
+    }
+    setRows((prev) =>
+      prev.map((r) => (r.id === selectedId ? { ...r, name: renameValue.trim() } : r)),
+    );
+    setSheetError("");
+    setSheet(null);
+    showToast("Activity renamed.");
+  }
+
+  function handleDeleteOrArchive(e: React.FormEvent) {
+    e.preventDefault();
+    const target = activeRows.find((r) => r.id === selectedId);
+    if (!target) return;
+    const hasProgress = target.done + target.today > 0;
+    if (hasProgress && !archiveReason.trim()) {
+      setSheetError("Activities with recorded progress cannot be deleted — type a reason to archive.");
+      return;
+    }
+    if (hasProgress) {
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === target.id ? { ...r, archived: true, archiveReason: archiveReason.trim() } : r,
+        ),
+      );
+      showToast(`Archived "${target.name}" (reason logged).`);
+    } else {
+      setRows((prev) =>
+        prev.filter((r) => r.id !== target.id).map((r, i) => ({ ...r, sno: i + 1 })),
+      );
+      showToast(`Deleted "${target.name}".`);
+    }
+    setArchiveReason("");
+    setSheetError("");
+    setSheet(null);
+  }
+
+  function handleMergeActivities(e: React.FormEvent) {
+    e.preventDefault();
+    if (selectedId === mergeTargetId) {
+      setSheetError("Pick two different activities to merge.");
+      return;
+    }
+    const first = activeRows.find((r) => r.id === selectedId);
+    const second = activeRows.find((r) => r.id === mergeTargetId);
+    if (!first || !second) return;
+
+    const merged = recalc({
+      ...first,
+      name: `${first.name} + ${second.name}`,
+      boqQty: first.boqQty + second.boqQty,
+      done: first.done + second.done,
+      today: first.today + second.today,
+      boqDescription: `${first.boqDescription} | Merged with: ${second.boqDescription}`,
+    });
+
+    setRows((prev) =>
+      prev
+        .filter((r) => r.id !== second.id)
+        .map((r) => (r.id === first.id ? merged : r))
+        .map((r, i) => ({ ...r, sno: i + 1 })),
+    );
+    setSheetError("");
+    setSheet(null);
+    showToast(`Merged into "${merged.name}".`);
+  }
+
+  const toggleFilter = (key: FilterKey) =>
+    setFilter((cur) => (cur === key ? "all" : key));
+
+  const targetForDelete = activeRows.find((r) => r.id === selectedId);
+
+  return (
+    <>
+      <PageHeader
+        title="Progress"
+        action={
+          <button
+            type="button"
+            aria-label={reorderMode ? "Done reordering" : "Reorder activities"}
+            aria-pressed={reorderMode}
+            onClick={() => setReorderMode((v) => !v)}
+            className={`flex h-12 w-12 items-center justify-center rounded-2xl shadow-[0_6px_16px_rgba(214,128,60,0.13)] ${
+              reorderMode ? "bg-ink text-white" : "bg-white text-ink"
+            }`}
+          >
+            <Pencil size={20} strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        }
+      />
+
+      {/* Status counter chips at top (tap to filter) */}
+      <div className="mb-5 grid grid-cols-4 gap-2" role="group" aria-label="Filter by status">
+        <CounterChip
+          count={counts.not_started}
+          label="Not started"
+          bg="bg-st-not-started"
+          active={filter === "not_started"}
+          onClick={() => toggleFilter("not_started")}
+        />
+        <CounterChip
+          count={counts.in_progress}
+          label="In progress"
+          bg="bg-st-in-progress"
+          active={filter === "in_progress"}
+          onClick={() => toggleFilter("in_progress")}
+        />
+        <CounterChip
+          count={counts.delayed}
+          label="Delayed"
+          bg="bg-st-delayed"
+          active={filter === "delayed"}
+          onClick={() => toggleFilter("delayed")}
+        />
+        <CounterChip
+          count={counts.completed}
+          label="Done"
+          bg="bg-st-completed"
+          active={filter === "completed"}
+          onClick={() => toggleFilter("completed")}
+        />
+      </div>
+
+      {/* Section header + Earned value */}
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <h2 className="text-[22px] font-bold">Activities</h2>
+        <p className="text-[14px] font-medium text-muted">
+          Earned {formatMillions(totals.earnedRs)} of {formatMillions(totals.totalRs).replace("Rs ", "")}
+        </p>
+      </div>
+      <p className="mb-3 text-[13px] leading-snug text-muted">
+        Enter the measured quantity in the orange box. The % and status update by themselves. Swipe sideways for all columns.
+      </p>
+
+      {/* Activity management buttons */}
+      <div className="-mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1" role="toolbar" aria-label="Manage activities">
+        <button
+          type="button"
+          onClick={() => {
+            setSheetError("");
+            setSheet({ type: "add" });
+          }}
+          className="inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+        >
+          <Plus size={16} aria-hidden="true" />
+          Add activity
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const first = activeRows[0];
+            if (first) {
+              setSelectedId(first.id);
+              setRenameValue(first.name);
+            }
+            setSheetError("");
+            setSheet({ type: "rename" });
+          }}
+          className="inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+        >
+          <Pencil size={15} aria-hidden="true" />
+          Rename
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (activeRows[0]) setSelectedId(activeRows[0].id);
+            if (activeRows[1]) setMergeTargetId(activeRows[1].id);
+            setSheetError("");
+            setSheet({ type: "merge" });
+          }}
+          className="inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+        >
+          <GitMerge size={15} aria-hidden="true" />
+          Merge
+        </button>
+        <button
+          type="button"
+          onClick={() => setReorderMode((v) => !v)}
+          aria-pressed={reorderMode}
+          className={`inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold shadow-[0_4px_12px_rgba(214,128,60,0.12)] ${
+            reorderMode ? "bg-ink text-white" : "bg-white text-ink"
+          }`}
+        >
+          <ArrowUp size={15} aria-hidden="true" />
+          {reorderMode ? "Done reorder" : "Reorder"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (activeRows[0]) setSelectedId(activeRows[0].id);
+            setArchiveReason("");
+            setSheetError("");
+            setSheet({ type: "delete" });
+          }}
+          className="inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+        >
+          <Trash2 size={15} aria-hidden="true" />
+          Delete
+        </button>
+      </div>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-3 rounded-2xl bg-ink px-4 py-3 text-[14px] font-bold text-white"
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* Tracking sheet table (exact columns from SPEC S5.3 — NO Balance column) */}
+      <div className="overflow-hidden rounded-[24px] bg-white shadow-[0_8px_22px_rgba(214,128,60,0.13)]">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Progress tracking sheet">
+          <table className="w-full border-collapse text-[14px]">
+            <caption className="sr-only">BOQ Progress Tracking Sheet</caption>
+            <thead>
+              <tr className="border-b-2 border-grey-soft text-left text-[13px] font-bold text-muted">
+                <th scope="col" className="px-3 py-3 whitespace-nowrap">S.No</th>
+                <th scope="col" className="sticky-col min-w-[168px] px-3 py-3 shadow-[2px_0_6px_rgba(43,36,32,0.05)]">
+                  Activity
+                </th>
+                <th scope="col" className="px-3 py-3 text-center whitespace-nowrap">Unit</th>
+                <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">BOQ qty</th>
+                <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">Done to date</th>
+                <th scope="col" className="px-3 py-3 text-center whitespace-nowrap">Today measured</th>
+                <th scope="col" className="px-3 py-3 text-right whitespace-nowrap">%</th>
+                <th scope="col" className="px-3 py-3 whitespace-nowrap">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-muted">
+                    No activities match this filter. Tap the active status chip again to show all.
+                  </td>
+                </tr>
+              ) : (
+                visibleRows.map((row, idx) => {
+                  const exceedsBoq = row.done + row.today > row.boqQty;
+                  return (
+                    <tr key={row.id} className="border-b border-grey-soft align-top last:border-0">
+                      <td className="px-3 py-3.5 font-bold text-ink">{row.sno}</td>
+                      <td className="sticky-col min-w-[168px] px-3 py-3 shadow-[2px_0_6px_rgba(43,36,32,0.05)]">
+                        <div className="flex items-start justify-between gap-1">
+                          <div>
+                            <p className="font-bold leading-snug text-ink">{row.name}</p>
+                            {row.isExtra && (
+                              <span className="mt-0.5 inline-block rounded-full bg-sand px-2 py-0.5 text-[11px] font-bold text-amber-dark">
+                                extra
+                              </span>
+                            )}
+                          </div>
+                          {reorderMode && (
+                            <div className="flex shrink-0 flex-col gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Move ${row.name} up`}
+                                disabled={idx === 0}
+                                onClick={() => moveRow(row.id, -1)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg bg-grey-soft text-ink disabled:opacity-30"
+                              >
+                                <ArrowUp size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Move ${row.name} down`}
+                                disabled={idx === visibleRows.length - 1}
+                                onClick={() => moveRow(row.id, 1)}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg bg-grey-soft text-ink disabled:opacity-30"
+                              >
+                                <ArrowDown size={14} aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSheet({ type: "boq", row })}
+                            className="inline-flex items-center gap-1 rounded-full bg-grey-soft px-2.5 py-1 text-[11px] font-bold text-ink"
+                          >
+                            <FileText size={11} aria-hidden="true" />
+                            BOQ lines
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSheet({ type: "drawings", row })}
+                            className="inline-flex items-center gap-1 rounded-full bg-sand px-2.5 py-1 text-[11px] font-bold text-ink"
+                          >
+                            <Ruler size={11} aria-hidden="true" />
+                            Drawings
+                          </button>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5 text-center text-muted">{row.unit}</td>
+                      <td className="px-3 py-3.5 text-right font-bold text-ink">{row.boqQty}</td>
+                      <td className="px-3 py-3.5 text-right font-medium text-ink">{row.done}</td>
+                      <td className="px-3 py-2.5 text-center">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="any"
+                          aria-label={`Today measured for ${row.name}`}
+                          value={row.today === 0 ? "" : row.today}
+                          placeholder="0"
+                          onChange={(e) => handleTodayChange(row.id, e.target.value)}
+                          className="h-11 w-[84px] rounded-xl border-2 border-orange-2 bg-sand/70 px-2 text-center text-[15px] font-extrabold text-ink placeholder:text-muted/70"
+                        />
+                        {exceedsBoq && (
+                          <input
+                            type="text"
+                            aria-label={`Reason for exceeding BOQ quantity on ${row.name}`}
+                            value={row.overrunReason ?? ""}
+                            onChange={(e) => handleOverrunReasonChange(row.id, e.target.value)}
+                            placeholder="Reason > BOQ"
+                            className="mt-1.5 block w-[110px] rounded-lg border border-deep-2 bg-st-critical/40 px-2 py-1 text-[11px] font-bold text-ink placeholder:text-ink/70"
+                          />
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5 text-right font-extrabold text-ink whitespace-nowrap">
+                        {row.pct.toFixed(0)}%
+                      </td>
+                      <td className="px-3 py-3">
+                        <StatusChip status={row.status} />
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Save today's quantities button (matches design/progress.png) */}
+      <div className="mt-5 flex justify-end">
+        <Button onClick={handleSaveToday} className="min-h-[54px] px-7">
+          Save today’s quantities
+        </Button>
+      </div>
+
+      {/* Bottom sheet: BOQ lines */}
+      <BottomSheet
+        open={sheet?.type === "boq"}
+        title="BOQ lines"
+        onClose={() => setSheet(null)}
+      >
+        {sheet?.type === "boq" && (
+          <div className="space-y-3 rounded-[20px] bg-white p-4 shadow-[0_6px_16px_rgba(214,128,60,0.12)]">
+            <p className="text-[16px] font-extrabold text-ink">{sheet.row.name}</p>
+            <p className="text-[14px] leading-relaxed text-muted">{sheet.row.boqDescription}</p>
+            <div className="grid grid-cols-3 gap-2 border-t border-grey-soft pt-3 text-[13px]">
+              <div>
+                <p className="text-muted">BOQ qty</p>
+                <p className="font-extrabold text-ink">
+                  {sheet.row.boqQty} {sheet.row.unit}
+                </p>
+              </div>
+              <div>
+                <p className="text-muted">Rate</p>
+                <p className="font-extrabold text-ink">Rs {sheet.row.rate.toLocaleString()}</p>
+              </div>
+              <div>
+                <p className="text-muted">Amount</p>
+                <p className="font-extrabold text-ink">
+                  Rs {(sheet.row.boqQty * sheet.row.rate).toLocaleString()}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* Bottom sheet: Drawings */}
+      <BottomSheet
+        open={sheet?.type === "drawings"}
+        title="Linked drawings"
+        onClose={() => setSheet(null)}
+      >
+        {sheet?.type === "drawings" && (
+          <div className="space-y-3">
+            <p className="text-[14px] text-muted">
+              Latest drawings linked to <strong className="text-ink">{sheet.row.name}</strong>:
+            </p>
+            <Link
+              href="/project-data/d-drawings"
+              className="flex min-h-[68px] items-center justify-between rounded-[20px] bg-white p-4 shadow-[0_6px_16px_rgba(214,128,60,0.12)]"
+            >
+              <div>
+                <p className="font-bold text-ink">Architectural & Structural Drawings</p>
+                <p className="text-[13px] text-muted">24 sheets · latest rev C · available offline</p>
+              </div>
+              <span className="rounded-full bg-sand px-3 py-1 text-[12px] font-bold text-ink">Open</span>
+            </Link>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* Bottom sheet: Add activity */}
+      <BottomSheet open={sheet?.type === "add"} title="Add activity" onClose={() => setSheet(null)}>
+        <form onSubmit={handleAddActivity} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Activity name *</span>
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => {
+                setNewName(e.target.value);
+                setSheetError("");
+              }}
+              placeholder="e.g. Ramp for wheelchair access"
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="mb-1.5 block text-[14px] font-bold text-ink">Unit</span>
+              <select
+                value={newUnit}
+                onChange={(e) => setNewUnit(e.target.value)}
+                className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+              >
+                {["cum", "sqm", "rft", "kg", "nos"].map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-[14px] font-bold text-ink">BOQ qty *</span>
+              <input
+                type="number"
+                min="1"
+                step="any"
+                value={newBoqQty}
+                onChange={(e) => setNewBoqQty(e.target.value)}
+                className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+              />
+            </label>
+          </div>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Work section</span>
+            <input
+              type="text"
+              value={newSection}
+              onChange={(e) => setNewSection(e.target.value)}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          <label className="flex min-h-12 items-center gap-3 rounded-2xl bg-white px-4">
+            <input
+              type="checkbox"
+              checked={newIsExtra}
+              onChange={(e) => setNewIsExtra(e.target.checked)}
+              className="h-5 w-5 accent-orange-2"
+            />
+            <span className="text-[14px] font-bold text-ink">Not in BOQ (mark as “extra”)</span>
+          </label>
+          {sheetError && <p className="text-[14px] font-bold text-deep-2">{sheetError}</p>}
+          <Button type="submit" className="w-full">
+            Add activity
+          </Button>
+        </form>
+      </BottomSheet>
+
+      {/* Bottom sheet: Rename activity */}
+      <BottomSheet open={sheet?.type === "rename"} title="Rename activity" onClose={() => setSheet(null)}>
+        <form onSubmit={handleRenameActivity} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Choose activity</span>
+            <select
+              value={selectedId}
+              onChange={(e) => {
+                setSelectedId(e.target.value);
+                const found = activeRows.find((r) => r.id === e.target.value);
+                if (found) setRenameValue(found.name);
+              }}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            >
+              {activeRows.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.sno}. {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">New name *</span>
+            <input
+              type="text"
+              value={renameValue}
+              onChange={(e) => {
+                setRenameValue(e.target.value);
+                setSheetError("");
+              }}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            />
+          </label>
+          {sheetError && <p className="text-[14px] font-bold text-deep-2">{sheetError}</p>}
+          <Button type="submit" className="w-full">
+            Save name
+          </Button>
+        </form>
+      </BottomSheet>
+
+      {/* Bottom sheet: Delete / Archive activity */}
+      <BottomSheet
+        open={sheet?.type === "delete"}
+        title="Delete or archive activity"
+        onClose={() => setSheet(null)}
+      >
+        <form onSubmit={handleDeleteOrArchive} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Choose activity</span>
+            <select
+              value={selectedId}
+              onChange={(e) => {
+                setSelectedId(e.target.value);
+                setSheetError("");
+              }}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            >
+              {activeRows.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.sno}. {r.name} ({r.done + r.today > 0 ? "has progress — archive" : "0% — delete"})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {targetForDelete && targetForDelete.done + targetForDelete.today > 0 ? (
+            <label className="block">
+              <span className="mb-1.5 block text-[14px] font-bold text-ink">
+                Reason to archive (required because progress is recorded) *
+              </span>
+              <input
+                type="text"
+                value={archiveReason}
+                onChange={(e) => {
+                  setArchiveReason(e.target.value);
+                  setSheetError("");
+                }}
+                placeholder="e.g. Scope revised by variation order"
+                className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+              />
+            </label>
+          ) : (
+            <p className="rounded-2xl bg-st-critical/40 p-3 text-[13px] font-bold text-ink">
+              This activity has no recorded progress and will be deleted from the sheet.
+            </p>
+          )}
+
+          {sheetError && <p className="text-[14px] font-bold text-deep-2">{sheetError}</p>}
+          <Button type="submit" variant="dark" className="w-full">
+            {targetForDelete && targetForDelete.done + targetForDelete.today > 0
+              ? "Archive activity"
+              : "Delete activity"}
+          </Button>
+        </form>
+      </BottomSheet>
+
+      {/* Bottom sheet: Merge activities */}
+      <BottomSheet open={sheet?.type === "merge"} title="Merge activities" onClose={() => setSheet(null)}>
+        <form onSubmit={handleMergeActivities} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Keep activity</span>
+            <select
+              value={selectedId}
+              onChange={(e) => {
+                setSelectedId(e.target.value);
+                setSheetError("");
+              }}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            >
+              {activeRows.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.sno}. {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Merge into it</span>
+            <select
+              value={mergeTargetId}
+              onChange={(e) => {
+                setMergeTargetId(e.target.value);
+                setSheetError("");
+              }}
+              className="min-h-12 w-full rounded-2xl bg-white px-4 text-[15px] text-ink"
+            >
+              {activeRows.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.sno}. {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {sheetError && <p className="text-[14px] font-bold text-deep-2">{sheetError}</p>}
+          <Button type="submit" className="w-full">
+            Merge activities
+          </Button>
+        </form>
+      </BottomSheet>
+    </>
+  );
+}
