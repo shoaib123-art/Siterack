@@ -341,7 +341,7 @@ export default function ProgressClient() {
       </p>
 
       {/* Activity management buttons */}
-      <div className="-mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1" role="toolbar" aria-label="Manage activities">
+      <div className="no-scrollbar -mx-5 mb-4 flex gap-2 overflow-x-auto px-5 pb-1" role="toolbar" aria-label="Manage activities">
         <button
           type="button"
           onClick={() => {

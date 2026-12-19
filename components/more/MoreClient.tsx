@@ -162,7 +162,7 @@ export default function MoreClient() {
       <div
         role="tablist"
         aria-label="More sections"
-        className="-mx-5 mb-5 flex gap-2 overflow-x-auto px-5 pb-1"
+        className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 pb-1"
       >
         <FilterChip label="Project info" selected={tab === "project"} onClick={() => setTab("project")} />
         <FilterChip label="Milestones" selected={tab === "milestones"} onClick={() => setTab("milestones")} />

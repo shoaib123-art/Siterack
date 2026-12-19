@@ -384,7 +384,7 @@ export default function DprClient() {
         <h2 id="weather-heading" className="mb-2.5 text-[18px] font-bold">
           Weather and site status
         </h2>
-        <div className="-mx-5 mb-2.5 flex gap-2 overflow-x-auto px-5 pb-1" role="group" aria-label="Weather">
+        <div className="no-scrollbar -mx-5 mb-2.5 flex gap-2 overflow-x-auto px-5 pb-1" role="group" aria-label="Weather">
           {WEATHER_OPTIONS.map((w) => (
             <FilterChip
               key={w}

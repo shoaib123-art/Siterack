@@ -169,7 +169,7 @@ export default function ProjectDataClient() {
       <div
         role="region"
         aria-label="Document categories"
-        className="-mx-5 mb-5 flex gap-2.5 overflow-x-auto px-5 pb-1"
+        className="no-scrollbar -mx-5 mb-5 flex gap-2.5 overflow-x-auto px-5 pb-1"
       >
         {CHIP_CATEGORIES.map((cat) => (
           <FilterChip

@@ -107,14 +107,14 @@ export default function HomePage() {
       {/* 3. Project Data shortcuts */}
       <SectionTitle title="Project Data" href="/project-data" />
       <div className="flex gap-3">
-        <Link href="/project-data" className="flex min-h-[72px] flex-1 items-center gap-3 rounded-[24px] bg-white p-3 shadow-[0_8px_22px_rgba(214,128,60,0.13)]">
+        <Link href="/project-data/d-drawings" className="flex min-h-[72px] flex-1 items-center gap-3 rounded-[24px] bg-white p-3 shadow-[0_8px_22px_rgba(214,128,60,0.13)]">
           <IconTile icon={Ruler} tone="sand" className="h-12 w-12" />
           <span>
             <span className="block text-[18px] font-bold leading-tight">Drawings</span>
             <span className="block text-[14px] text-muted">{pinned.drawings.sheets} sheets</span>
           </span>
         </Link>
-        <Link href="/project-data" className="flex min-h-[72px] flex-1 items-center gap-3 rounded-[24px] bg-white p-3 shadow-[0_8px_22px_rgba(214,128,60,0.13)]">
+        <Link href="/project-data/d-boq" className="flex min-h-[72px] flex-1 items-center gap-3 rounded-[24px] bg-white p-3 shadow-[0_8px_22px_rgba(214,128,60,0.13)]">
           <IconTile icon={FileText} tone="sand" className="h-12 w-12" />
           <span>
             <span className="block text-[18px] font-bold leading-tight">BOQ</span>

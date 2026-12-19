@@ -67,6 +67,15 @@ body {
   z-index: 1;
 }
 
+/* Hide scrollbars on horizontal chip strips (still swipeable) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 :focus-visible {
   outline: 3px solid #ee8a22;
   outline-offset: 2px;
