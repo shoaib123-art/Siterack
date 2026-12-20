@@ -10,8 +10,9 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SignaturePad from "@/components/dpr/SignaturePad";
+import { useProject } from "@/components/providers/ProjectProvider";
 import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -48,7 +49,31 @@ const ISSUE_TYPES: DprIssue["type"][] = [
 ];
 
 export default function DprClient() {
+  const { user, activeProjectId } = useProject();
+  const [dprId, setDprId] = useState<string | undefined>(undefined);
+  const [siteId, setSiteId] = useState<string | null>(null);
+  const [headerInfo, setHeaderInfo] = useState({
+    projectName: project.name,
+    siteName: `${project.site} · ${project.district}`,
+    scope: project.scope,
+    reportNo: project.reportNo,
+    reportDate: project.reportDate,
+  });
+  const [dbActivities, setDbActivities] = useState<
+    { id: string; name: string; section: string; unit: string; boqQty: number; done: number }[]
+  >(() =>
+    trackingActivities.map((a) => ({
+      id: a.id,
+      name: a.name,
+      section: a.section,
+      unit: a.unit,
+      boqQty: a.boqQty,
+      done: a.done,
+    })),
+  );
+  const [yesterdayRows, setYesterdayRows] = useState<DprActivityRow[]>(initialDprActivities);
   const [dprStatus, setDprStatus] = useState<"Draft" | "Submitted">("Draft");
+  const [draftSavedLabel, setDraftSavedLabel] = useState("");
   const [weather, setWeather] = useState<(typeof WEATHER_OPTIONS)[number]>("Sunny");
   const [siteStatus, setSiteStatus] = useState<(typeof SITE_STATUS_OPTIONS)[number]>("Working");
   const [stoppedReason, setStoppedReason] = useState("");
@@ -60,6 +85,8 @@ export default function DprClient() {
 
   // Photos, tomorrow's plan, issues, notices
   const [photos, setPhotos] = useState<DprPhoto[]>(initialDprPhotos);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [tomorrowNote, setTomorrowNote] = useState(
     "Continue east wall brick masonry and complete shuttering for Column C5.",
   );
@@ -69,6 +96,134 @@ export default function DprClient() {
   const [toast, setToast] = useState("");
   const [photoToDelete, setPhotoToDelete] = useState<DprPhoto | null>(null);
   const [undoPhotos, setUndoPhotos] = useState<DprPhoto[] | null>(null);
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Load real Today's DPR data from Supabase when signed in
+  useEffect(() => {
+    if (!user || !activeProjectId) return;
+    let cancelled = false;
+    fetch(`/api/dprs/today?projectId=${encodeURIComponent(activeProjectId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || cancelled) return;
+        setHeaderInfo({
+          projectName: data.project?.name ?? project.name,
+          siteName: data.site
+            ? `${data.site.name}${data.site.district ? ` · ${data.site.district}` : ""}`
+            : "Main Site",
+          scope: data.project?.scope ?? "",
+          reportNo: data.reportNo ?? "DPR-001",
+          reportDate: data.todayIso ?? project.reportDate,
+        });
+        setSiteId(data.site?.id ?? null);
+
+        const acts = (data.activities ?? []).map(
+          (a: { id: string; name: string; section: string; unit: string; boq_qty: number; done: number }) => ({
+            id: a.id,
+            name: a.name,
+            section: a.section,
+            unit: a.unit,
+            boqQty: Number(a.boq_qty || 0),
+            done: Number(a.done || 0),
+          }),
+        );
+        setDbActivities(acts);
+
+        const mapRows = (
+          rawRows: {
+            id: string;
+            activity_id: string;
+            skilled: number;
+            unskilled: number;
+            materials_json?: { name: string; status: "available" | "low" }[];
+            equipment_json?: { name: string; status: "working" | "breakdown" }[];
+          }[],
+        ): DprActivityRow[] =>
+          rawRows.map((r) => ({
+            id: r.id,
+            activityId: r.activity_id,
+            name: acts.find((a: { id: string; name: string }) => a.id === r.activity_id)?.name ?? "Activity",
+            skilled: Number(r.skilled || 0),
+            unskilled: Number(r.unskilled || 0),
+            materials: Array.isArray(r.materials_json) ? r.materials_json : [],
+            equipment: Array.isArray(r.equipment_json) ? r.equipment_json : [],
+          }));
+
+        if (Array.isArray(data.yesterdayRows) && data.yesterdayRows.length > 0) {
+          setYesterdayRows(mapRows(data.yesterdayRows));
+        }
+
+        if (data.dpr) {
+          setDprId(data.dpr.id);
+          setDprStatus(data.dpr.status === "submitted" ? "Submitted" : "Draft");
+          if (data.dpr.weather) setWeather(data.dpr.weather);
+          if (data.dpr.site_status) setSiteStatus(data.dpr.site_status);
+          setStoppedReason(data.dpr.stopped_reason ?? "");
+          setTomorrowNote(data.dpr.tomorrow_plan ?? "");
+          setRows(mapRows(data.activityRows ?? []));
+          setPhotos(
+            (data.photos ?? []).map(
+              (p: { id: string; caption?: string; lat?: number; lng?: number; taken_at?: string }) => ({
+                id: p.id,
+                caption: p.caption ?? "Site photo",
+                gps: p.lat && p.lng ? `${p.lat.toFixed(4)}° N, ${p.lng.toFixed(4)}° E` : "GPS recorded",
+                takenAt: p.taken_at ? new Date(p.taken_at).toLocaleString() : "Today",
+              }),
+            ),
+          );
+          setIssues(
+            (data.issues ?? []).map(
+              (i: { id: string; type: DprIssue["type"]; description: string; owner: string }) => ({
+                id: i.id,
+                type: i.type,
+                description: i.description,
+                owner: i.owner,
+              }),
+            ),
+          );
+        } else {
+          setDprId(undefined);
+          setDprStatus("Draft");
+          setRows(
+            Array.isArray(data.yesterdayRows) && data.yesterdayRows.length > 0
+              ? mapRows(data.yesterdayRows)
+              : acts.slice(0, 3).map((a: { id: string; name: string }, i: number) => ({
+                  id: `init-${i}`,
+                  activityId: a.id,
+                  name: a.name,
+                  skilled: 0,
+                  unskilled: 0,
+                  materials: [],
+                  equipment: [],
+                })),
+          );
+          setPhotos([]);
+          setIssues([]);
+        }
+
+        if (Array.isArray(data.notices)) {
+          setNotices(
+            data.notices.map(
+              (n: { id: string; text: string; reference?: string; deadline?: string; status: DprNotice["status"] }) => ({
+                id: n.id,
+                text: n.text,
+                reference: n.reference ?? "NTC",
+                deadline: n.deadline ?? "TBD",
+                status: n.status,
+              }),
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // Offline fallback keeps current draft
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeProjectId]);
 
   // Bottom sheets
   const [sheet, setSheet] = useState<
@@ -133,7 +288,7 @@ export default function DprClient() {
   const quantityRows = useMemo(() => {
     return rows
       .map((r) => {
-        const match = trackingActivities.find((a) => a.id === r.activityId);
+        const match = dbActivities.find((a) => a.id === r.activityId);
         if (!match) return null;
         const today = todayQty[match.id] ?? 0;
         return {
@@ -143,12 +298,12 @@ export default function DprClient() {
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [rows, todayQty]);
+  }, [rows, todayQty, dbActivities]);
 
   const availableToAdd = useMemo(() => {
     const usedIds = new Set(rows.map((r) => r.activityId));
-    return trackingActivities.filter((a) => !usedIds.has(a.id));
-  }, [rows]);
+    return dbActivities.filter((a) => !usedIds.has(a.id));
+  }, [rows, dbActivities]);
 
   function updateLabour(id: string, field: "skilled" | "unskilled", raw: string) {
     if (locked) return;
@@ -192,7 +347,7 @@ export default function DprClient() {
   }
 
   function addActivityFromSheet(activityId: string) {
-    const found = trackingActivities.find((a) => a.id === activityId);
+    const found = dbActivities.find((a) => a.id === activityId);
     if (!found) return;
     setRows((prev) => [
       ...prev,
@@ -229,13 +384,89 @@ export default function DprClient() {
 
   function handleCopyYesterday() {
     if (locked) return;
-    setRows(initialDprActivities);
+    setRows(yesterdayRows);
     showToast("Copied yesterday’s activities, labour, material, and equipment.");
   }
 
-  function handleAddPhoto(e: React.FormEvent) {
+  async function saveDprToServer(targetStatus: "draft" | "submitted"): Promise<string | null> {
+    if (!user || !activeProjectId) return null;
+    const res = await fetch("/api/dprs/today", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: dprId,
+        projectId: activeProjectId,
+        siteId,
+        reportNo: headerInfo.reportNo,
+        weather,
+        siteStatus,
+        stoppedReason,
+        tomorrowPlan: tomorrowNote,
+        status: targetStatus,
+        rows: rows.map((r) => ({
+          activityId: r.activityId,
+          skilled: r.skilled,
+          unskilled: r.unskilled,
+          materials: r.materials,
+          equipment: r.equipment,
+        })),
+        quantities: Object.entries(todayQty)
+          .filter(([, q]) => q > 0)
+          .map(([activityId, qty]) => ({ activityId, qty })),
+        issues,
+        notices,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error ?? "Could not save DPR.");
+      return null;
+    }
+    const json = await res.json();
+    const savedId = json.dpr?.id as string | undefined;
+    if (savedId) setDprId(savedId);
+    if (targetStatus === "draft") {
+      setDraftSavedLabel("Draft · saved");
+    }
+    return savedId ?? null;
+  }
+
+  // Auto-save draft when signed in and editing
+  useEffect(() => {
+    if (!user || !activeProjectId || locked) return;
+    const t = setTimeout(() => {
+      void saveDprToServer("draft");
+    }, 2500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weather, siteStatus, stoppedReason, rows, tomorrowNote, issues, notices]);
+
+  async function handleAddPhoto(e: React.FormEvent) {
     e.preventDefault();
     if (!photoCaption.trim()) return;
+
+    if (user && activeProjectId && photoFile) {
+      const ensuredDprId = dprId ?? (await saveDprToServer("draft"));
+      if (ensuredDprId) {
+        const fd = new FormData();
+        fd.append("projectId", activeProjectId);
+        fd.append("dprId", ensuredDprId);
+        fd.append("caption", photoCaption.trim());
+        const matchedAct = rows.find((r) => r.name === photoActivity);
+        if (matchedAct) fd.append("activityId", matchedAct.activityId);
+        fd.append("lat", "34.0151");
+        fd.append("lng", "71.9747");
+        fd.append("file", photoFile);
+
+        const res = await fetch("/api/dprs/photos", { method: "POST", body: fd });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast(err.error ?? "Could not upload photo.");
+          return;
+        }
+      }
+    }
+
     setPhotos((prev) => [
       ...prev,
       {
@@ -243,11 +474,12 @@ export default function DprClient() {
         caption: photoCaption.trim(),
         activityName: photoActivity || undefined,
         gps: "34.0151° N, 71.9747° E",
-        takenAt: "18 Dec 2026 · 11:20",
+        takenAt: new Date().toLocaleString(),
       },
     ]);
     setPhotoCaption("");
     setPhotoActivity("");
+    setPhotoFile(null);
     setSheet(null);
     showToast("Photo stamped with GPS and date/time.");
   }
@@ -297,13 +529,43 @@ export default function DprClient() {
     );
   }
 
-  function handleSubmitDpr() {
+  async function handleSubmitDpr() {
     if (siteStatus === "Stopped" && !stoppedReason.trim()) {
       showToast("Please enter a reason why site work is stopped.");
       return;
     }
+    if (user && activeProjectId) {
+      setSubmitting(true);
+      try {
+        const savedId = await saveDprToServer("submitted");
+        if (!savedId) return;
+      } finally {
+        setSubmitting(false);
+      }
+    }
     setDprStatus("Submitted");
-    showToast("DPR-045 signed & submitted. PDF filed under Project Data > Progress Reports.");
+    showToast(`${headerInfo.reportNo} signed & submitted. Quantities updated in tracking sheet.`);
+  }
+
+  async function handleReopenDpr(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reopenReason.trim()) return;
+    if (user && dprId) {
+      const res = await fetch(`/api/dprs/${encodeURIComponent(dprId)}/reopen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reopenReason.trim() }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error ?? "Only Admins can reopen a submitted DPR.");
+        return;
+      }
+    }
+    setDprStatus("Draft");
+    setReopenReason("");
+    setReopenOpen(false);
+    showToast("DPR reopened by Admin (reason logged).");
   }
 
   return (
@@ -312,11 +574,11 @@ export default function DprClient() {
         title="Today’s DPR"
         action={
           <span
-            className={`text-[14px] font-bold ${
+            className={`whitespace-nowrap text-[13px] font-bold ${
               dprStatus === "Submitted" ? "text-amber-dark" : "text-muted"
             }`}
           >
-            {dprStatus}
+            {dprStatus === "Submitted" ? "Submitted" : draftSavedLabel || "Draft"}
           </span>
         }
       />
@@ -348,22 +610,20 @@ export default function DprClient() {
         <dl className="divide-y divide-grey-soft text-[14px]">
           <div className="flex justify-between gap-3 py-2 first:pt-0">
             <dt className="text-muted">Project</dt>
-            <dd className="text-right font-bold text-ink">{project.name}</dd>
+            <dd className="text-right font-bold text-ink">{headerInfo.projectName}</dd>
           </div>
           <div className="flex justify-between gap-3 py-2">
             <dt className="text-muted">Site</dt>
-            <dd className="text-right font-bold text-ink">
-              {project.site} · {project.district}
-            </dd>
+            <dd className="text-right font-bold text-ink">{headerInfo.siteName}</dd>
           </div>
           <div className="flex justify-between gap-3 py-2">
             <dt className="text-muted">Scope</dt>
-            <dd className="text-right font-bold text-ink">{project.scope}</dd>
+            <dd className="text-right font-bold text-ink">{headerInfo.scope}</dd>
           </div>
           <div className="flex justify-between gap-3 py-2 last:pb-0">
             <dt className="text-muted">Report no. / Date</dt>
             <dd className="text-right font-bold text-ink">
-              {project.reportNo} · {project.reportDate}
+              {headerInfo.reportNo} · {headerInfo.reportDate}
             </dd>
           </div>
         </dl>
@@ -876,10 +1136,7 @@ export default function DprClient() {
               </div>
               <Button
                 variant="soft"
-                onClick={() => {
-                  setDprStatus("Draft");
-                  showToast("DPR reopened by Admin (logged).");
-                }}
+                onClick={() => setReopenOpen(true)}
                 className="w-full text-[15px]"
               >
                 <Lock size={16} aria-hidden="true" />
@@ -887,8 +1144,8 @@ export default function DprClient() {
               </Button>
             </div>
           ) : (
-            <Button onClick={handleSubmitDpr} className="min-h-[56px] w-full text-[18px]">
-              Sign and submit DPR{hasSignature ? " ✓" : ""}
+            <Button onClick={handleSubmitDpr} disabled={submitting} className="min-h-[56px] w-full text-[18px]">
+              {submitting ? "Submitting DPR…" : `Sign and submit DPR${hasSignature ? " ✓" : ""}`}
             </Button>
           )}
         </Card>
@@ -953,6 +1210,25 @@ export default function DprClient() {
 
       <BottomSheet open={sheet?.type === "addPhoto"} title="Add geotagged photo" onClose={() => setSheet(null)}>
         <form onSubmit={handleAddPhoto} className="space-y-4">
+          <div>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
+              className="sr-only"
+              aria-label="Capture or pick site photo"
+            />
+            <button
+              type="button"
+              onClick={() => photoInputRef.current?.click()}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-sand text-[14px] font-bold text-ink"
+            >
+              <Camera size={18} aria-hidden="true" />
+              {photoFile ? `Attached: ${photoFile.name}` : "Capture or choose photo"}
+            </button>
+          </div>
           <label className="block">
             <span className="mb-1.5 block text-[14px] font-bold text-ink">Caption *</span>
             <input
@@ -1060,6 +1336,26 @@ export default function DprClient() {
           </div>
           <Button type="submit" className="w-full">
             Add notice
+          </Button>
+        </form>
+      </BottomSheet>
+
+      <BottomSheet open={reopenOpen} title="Reopen submitted DPR (Admin)" onClose={() => setReopenOpen(false)}>
+        <form onSubmit={handleReopenDpr} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-[14px] font-bold text-ink">Reason for reopening *</span>
+            <textarea
+              rows={3}
+              required
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value)}
+              placeholder="e.g. Correcting brick masonry measurement after site re-check"
+              className="w-full rounded-2xl bg-white p-3 text-[15px] text-ink"
+            />
+          </label>
+          <p className="text-[12px] text-muted">This reason will be permanently recorded in the audit log.</p>
+          <Button type="submit" variant="dark" className="w-full">
+            Reopen DPR
           </Button>
         </form>
       </BottomSheet>
