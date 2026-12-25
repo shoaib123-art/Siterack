@@ -39,7 +39,21 @@ import type { Status } from "@/lib/status";
 
 type MoreTab = "project" | "milestones" | "team" | "settings";
 
-function milestoneProgress(m: MockMilestone): { pct: number; status: Status; overdue: boolean } {
+type MilestoneRow = MockMilestone & {
+  computedPct?: number;
+  computedStatus?: Status;
+  overdue?: boolean;
+  linkedActivityNames?: string[];
+};
+
+function milestoneProgress(m: MilestoneRow): { pct: number; status: Status; overdue: boolean } {
+  if (m.computedStatus !== undefined && m.computedPct !== undefined) {
+    return {
+      pct: m.computedPct,
+      status: m.computedStatus,
+      overdue: Boolean(m.overdue),
+    };
+  }
   const linked = activities.filter((a) => m.linkedActivityIds.includes(a.id));
   if (linked.length === 0) return { pct: 0, status: "not_started", overdue: false };
   const avg = linked.reduce((s, a) => s + a.pct, 0) / linked.length;
@@ -67,7 +81,7 @@ export default function MoreClient() {
   const [info, setInfo] = useState(projectInfoDetails);
 
   // Milestones state
-  const [milestones, setMilestones] = useState<MockMilestone[]>(initialMilestones);
+  const [milestones, setMilestones] = useState<MilestoneRow[]>(initialMilestones);
   const [addMilestoneOpen, setAddMilestoneOpen] = useState(false);
   const [msTitle, setMsTitle] = useState("");
   const [msDue, setMsDue] = useState("2027-02-15");
@@ -111,12 +125,27 @@ export default function MoreClient() {
         });
         if (Array.isArray(data.milestones)) {
           setMilestones(
-            data.milestones.map((m: { id: string; title: string; due_date: string; linked_activity_ids?: string[] }) => ({
-              id: m.id,
-              title: m.title,
-              dueDate: m.due_date,
-              linkedActivityIds: m.linked_activity_ids ?? [],
-            })),
+            data.milestones.map(
+              (m: {
+                id: string;
+                title: string;
+                due_date: string;
+                linked_activity_ids?: string[];
+                computed_pct?: number;
+                computed_status?: Status;
+                overdue?: boolean;
+                linked_activity_names?: string[];
+              }) => ({
+                id: m.id,
+                title: m.title,
+                dueDate: m.due_date,
+                linkedActivityIds: m.linked_activity_ids ?? [],
+                computedPct: m.computed_pct,
+                computedStatus: m.computed_status,
+                overdue: m.overdue,
+                linkedActivityNames: m.linked_activity_names,
+              }),
+            ),
           );
         }
         if (Array.isArray(data.staff)) {
@@ -559,10 +588,13 @@ export default function MoreClient() {
 
           {milestones.map((m) => {
             const mp = milestoneProgress(m);
-            const linkedNames = activities
-              .filter((a) => m.linkedActivityIds.includes(a.id))
-              .map((a) => a.name)
-              .join(", ");
+            const linkedNames =
+              m.linkedActivityNames && m.linkedActivityNames.length > 0
+                ? m.linkedActivityNames.join(", ")
+                : activities
+                    .filter((a) => m.linkedActivityIds.includes(a.id))
+                    .map((a) => a.name)
+                    .join(", ");
             return (
               <Card
                 key={m.id}

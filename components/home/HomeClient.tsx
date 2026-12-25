@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CalendarDays, ClipboardList, FileText, Ruler } from "lucide-react";
+import { AlertTriangle, Bell, CalendarDays, ClipboardList, FileText, Ruler } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import DonutChart from "@/components/home/DonutChart";
@@ -8,6 +8,7 @@ import LastUpdates from "@/components/home/LastUpdates";
 import SectionBars from "@/components/home/SectionBars";
 import WeeklyLine from "@/components/home/WeeklyLine";
 import { useProject } from "@/components/providers/ProjectProvider";
+import BottomSheet from "@/components/ui/BottomSheet";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
@@ -24,6 +25,7 @@ import {
   summary as mockSummary,
   weeklyProgress as mockWeeklyProgress,
 } from "@/data/mock";
+import type { AppNotification } from "@/lib/notifications";
 import type { Status } from "@/lib/status";
 
 function mockSectionProgress() {
@@ -102,12 +104,24 @@ const DEFAULT_HOME_DATA: HomeDataState = {
 export default function HomeClient() {
   const { user, activeProjectId } = useProject();
   const [data, setData] = useState<HomeDataState>(DEFAULT_HOME_DATA);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   useEffect(() => {
     if (!user || !activeProjectId) return;
     let cancelled = false;
 
     const load = () => {
+      fetch(`/api/notifications?projectId=${encodeURIComponent(activeProjectId)}`, {
+        cache: "no-store",
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (!json || cancelled || !Array.isArray(json.notifications)) return;
+          setNotifications(json.notifications as AppNotification[]);
+        })
+        .catch(() => {});
+
       fetch(`/api/dashboard/home?projectId=${encodeURIComponent(activeProjectId)}`, {
         cache: "no-store",
       })
@@ -161,10 +175,14 @@ export default function HomeClient() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            aria-label="Notifications"
-            className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-[0_6px_16px_rgba(214,128,60,0.13)]"
+            aria-label={`Notifications${notifications.length > 0 ? ` (${notifications.length})` : ""}`}
+            onClick={() => setNotifOpen(true)}
+            className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-[0_6px_16px_rgba(214,128,60,0.13)]"
           >
             <Bell size={22} strokeWidth={1.8} aria-hidden="true" />
+            {notifications.length > 0 && (
+              <span className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-amber-dark ring-2 ring-white" />
+            )}
           </button>
           <span
             role="img"
@@ -300,6 +318,38 @@ export default function HomeClient() {
           <LastUpdates items={data.lastUpdates} />
         </Card>
       )}
+
+      <BottomSheet
+        open={notifOpen}
+        title={`Notifications${notifications.length > 0 ? ` (${notifications.length})` : ""}`}
+        onClose={() => setNotifOpen(false)}
+      >
+        {notifications.length === 0 ? (
+          <p className="py-4 text-center text-[14px] text-muted">
+            All clear — no overdue milestones, missing DPRs, or delayed alerts right now.
+          </p>
+        ) : (
+          <ul className="space-y-2.5">
+            {notifications.map((n) => (
+              <li key={n.id}>
+                <Link
+                  href={n.href}
+                  onClick={() => setNotifOpen(false)}
+                  className={`flex items-start gap-3 rounded-2xl p-3.5 ${
+                    n.severity === "critical" ? "bg-st-critical/50" : "bg-st-delayed/50"
+                  }`}
+                >
+                  <AlertTriangle size={18} className="mt-0.5 shrink-0 text-ink" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-bold text-ink">{n.title}</p>
+                    <p className="mt-0.5 text-[12px] text-muted">{n.detail}</p>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </BottomSheet>
     </div>
   );
 }

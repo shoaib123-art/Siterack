@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Download,
+  FileSpreadsheet,
   FileText,
   GitMerge,
   Pencil,
@@ -553,6 +555,34 @@ export default function ProgressClient() {
         >
           <Trash2 size={15} aria-hidden="true" />
           Delete
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (user && activeProjectId) {
+              window.open(`/api/progress/export?projectId=${encodeURIComponent(activeProjectId)}&format=xlsx`, "_blank");
+            } else {
+              showToast("Sign in to export your live project tracking sheet to Excel.");
+            }
+          }}
+          className="inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+        >
+          <FileSpreadsheet size={15} aria-hidden="true" />
+          Excel
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (user && activeProjectId) {
+              window.open(`/api/progress/export?projectId=${encodeURIComponent(activeProjectId)}&format=pdf`, "_blank");
+            } else {
+              showToast("Sign in to export your live project tracking sheet to PDF.");
+            }
+          }}
+          className="inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-ink shadow-[0_4px_12px_rgba(214,128,60,0.12)]"
+        >
+          <Download size={15} aria-hidden="true" />
+          PDF
         </button>
       </div>
 
