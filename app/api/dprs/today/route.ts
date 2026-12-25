@@ -271,6 +271,9 @@ export async function POST(request: Request) {
   let filedDocumentId: string | null = null;
 
   if (body.status === "submitted") {
+    // Make progress_entries idempotent per DPR so offline retries never double-count quantities
+    await supabase.from("progress_entries").delete().eq("dpr_id", dpr.id);
+
     if (Array.isArray(body.quantities)) {
       for (const q of body.quantities) {
         if (!q.qty || q.qty <= 0) continue;

@@ -36,6 +36,8 @@ import {
   type DprPhoto,
 } from "@/data/mock";
 import { percentDone } from "@/lib/status";
+import { browserSyncStorage, queueOfflineChange } from "@/lib/offline/idb";
+import { detectTextConflict, type TextConflict } from "@/lib/offline/sync-queue";
 
 const WEATHER_OPTIONS = ["Sunny", "Cloudy", "Rain", "Fog", "Hot", "Cold"] as const;
 const SITE_STATUS_OPTIONS = ["Working", "Partly working", "Stopped"] as const;
@@ -101,6 +103,8 @@ export default function DprClient() {
   const [tomorrowNote, setTomorrowNote] = useState(
     "Continue east wall brick masonry and complete shuttering for Column C5.",
   );
+  const serverBaseTomorrowRef = useRef("");
+  const [tomorrowConflict, setTomorrowConflict] = useState<TextConflict | null>(null);
   const [issues, setIssues] = useState<DprIssue[]>(initialDprIssues);
   const [notices, setNotices] = useState<DprNotice[]>(initialDprNotices);
   const [hasSignature, setHasSignature] = useState(false);
@@ -183,7 +187,31 @@ export default function DprClient() {
           if (data.dpr.weather) setWeather(data.dpr.weather);
           if (data.dpr.site_status) setSiteStatus(data.dpr.site_status);
           setStoppedReason(data.dpr.stopped_reason ?? "");
-          setTomorrowNote(data.dpr.tomorrow_plan ?? "");
+          const serverTomorrow = String(data.dpr.tomorrow_plan ?? "");
+          const prevBase = serverBaseTomorrowRef.current;
+          serverBaseTomorrowRef.current = serverTomorrow;
+          // Check if an offline queued edit conflicts with the server version (SPEC S7)
+          void browserSyncStorage.getAll().then((queued) => {
+            const match = queued.find(
+              (q) => q.type === "dpr_save" && q.dedupeKey === `dpr:${activeProjectId}:${data.todayIso}`,
+            );
+            const localTomorrow = String(
+              (match?.payload as { tomorrowPlan?: string } | undefined)?.tomorrowPlan ?? "",
+            );
+            if (match && localTomorrow) {
+              const conflict = detectTextConflict({
+                baseText: prevBase,
+                localText: localTomorrow,
+                serverText: serverTomorrow,
+              });
+              if (conflict.hasConflict) {
+                setTomorrowConflict(conflict);
+                setTomorrowNote(localTomorrow);
+                return;
+              }
+            }
+            setTomorrowNote(serverTomorrow);
+          });
           setRows(mapRows(data.activityRows ?? []));
           setPhotos(
             (data.photos ?? []).map(
@@ -412,57 +440,90 @@ export default function DprClient() {
 
   async function saveDprToServer(targetStatus: "draft" | "submitted"): Promise<string | null> {
     if (!user || !activeProjectId) return null;
-    const res = await fetch("/api/dprs/today", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: dprId,
-        projectId: activeProjectId,
-        siteId,
-        reportNo: headerInfo.reportNo,
-        weather,
-        siteStatus,
-        stoppedReason,
-        tomorrowPlan: tomorrowNote,
-        status: targetStatus,
-        checkinTime: checkInData.checkinTime,
-        checkinLat: checkInData.checkinLat,
-        checkinLng: checkInData.checkinLng,
-        checkinOk: checkInData.checkinOk,
-        awayReason: awayReason.trim() || null,
-        locationFlag: checkInData.locationFlag,
-        signatureDataUrl: targetStatus === "submitted" ? signatureDataUrl : null,
-        inspectorName: user?.email ?? project.user.name,
-        rows: rows.map((r) => ({
-          activityId: r.activityId,
-          skilled: r.skilled,
-          unskilled: r.unskilled,
-          materials: r.materials,
-          equipment: r.equipment,
-        })),
-        quantities: Object.entries(todayQty)
-          .filter(([, q]) => q > 0)
-          .map(([activityId, qty]) => ({ activityId, qty })),
-        issues,
-        notices,
-      }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      showToast(err.error ?? "Could not save DPR.");
-      return null;
+    const stableId = dprId ?? crypto.randomUUID();
+    if (!dprId) setDprId(stableId);
+
+    const payload = {
+      id: stableId,
+      projectId: activeProjectId,
+      siteId,
+      date: headerInfo.reportDate.match(/^\d{4}-\d{2}-\d{2}$/)
+        ? headerInfo.reportDate
+        : new Date().toISOString().slice(0, 10),
+      reportNo: headerInfo.reportNo,
+      weather,
+      siteStatus,
+      stoppedReason,
+      tomorrowPlan: tomorrowNote,
+      status: targetStatus,
+      checkinTime: checkInData.checkinTime,
+      checkinLat: checkInData.checkinLat,
+      checkinLng: checkInData.checkinLng,
+      checkinOk: checkInData.checkinOk,
+      awayReason: awayReason.trim() || null,
+      locationFlag: checkInData.locationFlag,
+      signatureDataUrl: targetStatus === "submitted" ? signatureDataUrl : null,
+      inspectorName: user?.email ?? project.user.name,
+      rows: rows.map((r) => ({
+        activityId: r.activityId,
+        skilled: r.skilled,
+        unskilled: r.unskilled,
+        materials: r.materials,
+        equipment: r.equipment,
+      })),
+      quantities: Object.entries(todayQty)
+        .filter(([, q]) => q > 0)
+        .map(([activityId, qty]) => ({ activityId, qty })),
+      issues,
+      notices,
+    };
+
+    const queueOffline = async () => {
+      await queueOfflineChange({
+        clientId: stableId,
+        dedupeKey: `dpr:${activeProjectId}:${payload.date}`,
+        type: "dpr_save",
+        endpoint: "/api/dprs/today",
+        payload,
+      });
+      setDraftSavedLabel(
+        targetStatus === "submitted" ? "Queued offline · will submit when online" : "Draft · saved offline",
+      );
+      if (targetStatus === "submitted") {
+        showToast(`${headerInfo.reportNo} saved offline. It will sync once automatically when internet returns.`);
+      }
+      return stableId;
+    };
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return queueOffline();
     }
-    const json = await res.json();
-    const savedId = json.dpr?.id as string | undefined;
-    if (savedId) setDprId(savedId);
-    if (json.pdfSignedUrl) {
-      setPdfSignedUrl(json.pdfSignedUrl as string);
-      setHasServerPdf(true);
+
+    try {
+      const res = await fetch("/api/dprs/today", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error ?? "Could not save DPR.");
+        return null;
+      }
+      const json = await res.json();
+      const savedId = json.dpr?.id as string | undefined;
+      if (savedId) setDprId(savedId);
+      if (json.pdfSignedUrl) {
+        setPdfSignedUrl(json.pdfSignedUrl as string);
+        setHasServerPdf(true);
+      }
+      if (targetStatus === "draft") {
+        setDraftSavedLabel("Draft · saved");
+      }
+      return savedId ?? stableId;
+    } catch {
+      return queueOffline();
     }
-    if (targetStatus === "draft") {
-      setDraftSavedLabel("Draft · saved");
-    }
-    return savedId ?? null;
   }
 
   // Auto-save draft when signed in and editing
@@ -482,21 +543,50 @@ export default function DprClient() {
     if (user && activeProjectId && photoFile) {
       const ensuredDprId = dprId ?? (await saveDprToServer("draft"));
       if (ensuredDprId) {
-        const fd = new FormData();
-        fd.append("projectId", activeProjectId);
-        fd.append("dprId", ensuredDprId);
-        fd.append("caption", photoCaption.trim());
         const matchedAct = rows.find((r) => r.name === photoActivity);
-        if (matchedAct) fd.append("activityId", matchedAct.activityId);
-        fd.append("lat", "34.0151");
-        fd.append("lng", "71.9747");
-        fd.append("file", photoFile);
+        const queuePhotoOffline = async () => {
+          const photoClientId = crypto.randomUUID();
+          await queueOfflineChange({
+            clientId: photoClientId,
+            dedupeKey: `photo:${photoClientId}`,
+            type: "dpr_photo",
+            endpoint: "/api/dprs/photos",
+            payload: {
+              projectId: activeProjectId,
+              dprId: ensuredDprId,
+              caption: photoCaption.trim(),
+              activityId: matchedAct?.activityId,
+              lat: String(checkInData.checkinLat ?? siteGeo.lat),
+              lng: String(checkInData.checkinLng ?? siteGeo.lng),
+              file: photoFile,
+              fileName: photoFile.name,
+            },
+          });
+          showToast("Photo saved offline on this device · will upload when online.");
+        };
 
-        const res = await fetch("/api/dprs/photos", { method: "POST", body: fd });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.error ?? "Could not upload photo.");
-          return;
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          await queuePhotoOffline();
+        } else {
+          const fd = new FormData();
+          fd.append("projectId", activeProjectId);
+          fd.append("dprId", ensuredDprId);
+          fd.append("caption", photoCaption.trim());
+          if (matchedAct) fd.append("activityId", matchedAct.activityId);
+          fd.append("lat", String(checkInData.checkinLat ?? siteGeo.lat));
+          fd.append("lng", String(checkInData.checkinLng ?? siteGeo.lng));
+          fd.append("file", photoFile);
+
+          try {
+            const res = await fetch("/api/dprs/photos", { method: "POST", body: fd });
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              showToast(err.error ?? "Could not upload photo.");
+              return;
+            }
+          } catch {
+            await queuePhotoOffline();
+          }
         }
       }
     }
@@ -1096,6 +1186,49 @@ export default function DprClient() {
               className="w-full resize-none rounded-2xl bg-grey-soft/70 p-3 text-[14px] text-ink placeholder:text-muted"
             />
           </label>
+          {tomorrowConflict?.hasConflict && (
+            <div className="mt-3 rounded-2xl bg-st-delayed/60 p-3 text-[13px] text-ink">
+              <p className="font-bold">Two versions of Tomorrow’s plan exist (offline vs server):</p>
+              <p className="mt-1 text-[12px]">
+                <strong>Yours (offline):</strong> {tomorrowConflict.localText}
+              </p>
+              <p className="mt-1 text-[12px]">
+                <strong>Server:</strong> {tomorrowConflict.serverText}
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTomorrowNote(tomorrowConflict.localText);
+                    setTomorrowConflict(null);
+                  }}
+                  className="rounded-full bg-white px-3 py-1 text-[12px] font-bold text-ink"
+                >
+                  Keep mine
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTomorrowNote(tomorrowConflict.serverText);
+                    setTomorrowConflict(null);
+                  }}
+                  className="rounded-full bg-white px-3 py-1 text-[12px] font-bold text-ink"
+                >
+                  Use server
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTomorrowNote(`${tomorrowConflict.localText}\n${tomorrowConflict.serverText}`);
+                    setTomorrowConflict(null);
+                  }}
+                  className="rounded-full bg-ink px-3 py-1 text-[12px] font-bold text-white"
+                >
+                  Keep both
+                </button>
+              </div>
+            </div>
+          )}
         </Card>
       </section>
 
