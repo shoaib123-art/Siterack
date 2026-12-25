@@ -7,7 +7,7 @@ export default function SignaturePad({
   onSignedChange,
 }: {
   disabled?: boolean;
-  onSignedChange?: (hasSignature: boolean) => void;
+  onSignedChange?: (hasSignature: boolean, dataUrl?: string | null) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawing = useRef(false);
@@ -52,7 +52,16 @@ export default function SignaturePad({
   }
 
   function handlePointerUp() {
+    if (!drawing.current) return;
     drawing.current = false;
+    const canvas = canvasRef.current;
+    if (canvas && hasInk) {
+      try {
+        onSignedChange?.(true, canvas.toDataURL("image/png"));
+      } catch {
+        onSignedChange?.(true, null);
+      }
+    }
   }
 
   function clear() {
@@ -61,7 +70,7 @@ export default function SignaturePad({
     if (!canvas || !ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setHasInk(false);
-    onSignedChange?.(false);
+    onSignedChange?.(false, null);
   }
 
   return (

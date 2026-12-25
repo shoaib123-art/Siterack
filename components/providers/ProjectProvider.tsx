@@ -63,7 +63,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthProfile | null>(null);
   const [projects, setProjects] = useState<DbProject[]>([]);
   const [activeProjectId, setActiveProjectIdState] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => hasSupabaseConfig());
 
   const setActiveProjectId = useCallback((id: string) => {
     setActiveProjectIdState(id);
@@ -123,10 +123,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!hasSupabaseConfig()) {
-      setLoading(false);
-      return;
-    }
+    if (!hasSupabaseConfig()) return;
     let active = true;
     const supabase = createClient();
     const run = async () => {

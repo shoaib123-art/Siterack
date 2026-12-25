@@ -28,9 +28,12 @@ export async function GET(
 
   let signedUrl: string | null = null;
   if (doc.file_url && !doc.file_url.startsWith("seed/")) {
+    const isDprPdf = doc.file_url.startsWith("dpr-pdfs:");
+    const bucket = isDprPdf ? "dpr-pdfs" : "project-documents";
+    const objectPath = isDprPdf ? doc.file_url.slice("dpr-pdfs:".length) : doc.file_url;
     const { data: signed } = await supabase.storage
-      .from("project-documents")
-      .createSignedUrl(doc.file_url, SIGNED_URL_EXPIRY_SECONDS);
+      .from(bucket)
+      .createSignedUrl(objectPath, SIGNED_URL_EXPIRY_SECONDS);
     signedUrl = signed?.signedUrl ?? null;
   }
 
@@ -125,7 +128,10 @@ export async function DELETE(
   }
 
   if (doc.file_url && !doc.file_url.startsWith("seed/")) {
-    await supabase.storage.from("project-documents").remove([doc.file_url]);
+    const isDprPdf = doc.file_url.startsWith("dpr-pdfs:");
+    const bucket = isDprPdf ? "dpr-pdfs" : "project-documents";
+    const objectPath = isDprPdf ? doc.file_url.slice("dpr-pdfs:".length) : doc.file_url;
+    await supabase.storage.from(bucket).remove([objectPath]);
   }
 
   await supabase.from("audit_log").insert({

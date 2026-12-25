@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   Copy,
+  FileDown,
   Lock,
   Plus,
   Trash2,
@@ -103,6 +104,9 @@ export default function DprClient() {
   const [issues, setIssues] = useState<DprIssue[]>(initialDprIssues);
   const [notices, setNotices] = useState<DprNotice[]>(initialDprNotices);
   const [hasSignature, setHasSignature] = useState(false);
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [pdfSignedUrl, setPdfSignedUrl] = useState<string | null>(null);
+  const [hasServerPdf, setHasServerPdf] = useState(false);
   const [toast, setToast] = useState("");
   const [photoToDelete, setPhotoToDelete] = useState<DprPhoto | null>(null);
   const [undoPhotos, setUndoPhotos] = useState<DprPhoto[] | null>(null);
@@ -175,6 +179,7 @@ export default function DprClient() {
         if (data.dpr) {
           setDprId(data.dpr.id);
           setDprStatus(data.dpr.status === "submitted" ? "Submitted" : "Draft");
+          setHasServerPdf(Boolean(data.dpr.pdf_url));
           if (data.dpr.weather) setWeather(data.dpr.weather);
           if (data.dpr.site_status) setSiteStatus(data.dpr.site_status);
           setStoppedReason(data.dpr.stopped_reason ?? "");
@@ -426,6 +431,8 @@ export default function DprClient() {
         checkinOk: checkInData.checkinOk,
         awayReason: awayReason.trim() || null,
         locationFlag: checkInData.locationFlag,
+        signatureDataUrl: targetStatus === "submitted" ? signatureDataUrl : null,
+        inspectorName: user?.email ?? project.user.name,
         rows: rows.map((r) => ({
           activityId: r.activityId,
           skilled: r.skilled,
@@ -448,6 +455,10 @@ export default function DprClient() {
     const json = await res.json();
     const savedId = json.dpr?.id as string | undefined;
     if (savedId) setDprId(savedId);
+    if (json.pdfSignedUrl) {
+      setPdfSignedUrl(json.pdfSignedUrl as string);
+      setHasServerPdf(true);
+    }
     if (targetStatus === "draft") {
       setDraftSavedLabel("Draft · saved");
     }
@@ -571,7 +582,26 @@ export default function DprClient() {
       }
     }
     setDprStatus("Submitted");
-    showToast(`${headerInfo.reportNo} signed & submitted. Quantities updated in tracking sheet.`);
+    showToast(`${headerInfo.reportNo} signed, PDF generated & filed in Progress Reports.`);
+  }
+
+  async function handleOpenPdf() {
+    if (pdfSignedUrl) {
+      window.open(pdfSignedUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (!dprId) return;
+    const res = await fetch(`/api/dprs/${encodeURIComponent(dprId)}/pdf`, { cache: "no-store" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error ?? "Could not open DPR PDF.");
+      return;
+    }
+    const json = (await res.json()) as { signedUrl?: string };
+    if (json.signedUrl) {
+      setPdfSignedUrl(json.signedUrl);
+      window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+    }
   }
 
   async function handleReopenDpr(e: React.FormEvent) {
@@ -1155,7 +1185,13 @@ export default function DprClient() {
             <span className="font-bold text-ink">{project.user.name}</span>
           </div>
 
-          <SignaturePad disabled={locked} onSignedChange={setHasSignature} />
+          <SignaturePad
+            disabled={locked}
+            onSignedChange={(signed, dataUrl) => {
+              setHasSignature(signed);
+              setSignatureDataUrl(dataUrl ?? null);
+            }}
+          />
 
           {locked ? (
             <div className="space-y-3">
@@ -1163,6 +1199,16 @@ export default function DprClient() {
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <span>Submitted &amp; locked (PDF filed in Progress Reports)</span>
               </div>
+              {(pdfSignedUrl || hasServerPdf) && (
+                <Button
+                  variant="soft"
+                  onClick={handleOpenPdf}
+                  className="w-full text-[15px]"
+                >
+                  <FileDown size={16} aria-hidden="true" />
+                  Open DPR PDF
+                </Button>
+              )}
               <Button
                 variant="soft"
                 onClick={() => setReopenOpen(true)}
