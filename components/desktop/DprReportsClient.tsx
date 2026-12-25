@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Download, FileText } from "lucide-react";
+import { AlertTriangle, Download, FileText, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useProject } from "@/components/providers/ProjectProvider";
@@ -41,6 +41,7 @@ export default function DprReportsClient() {
   const [district, setDistrict] = useState("All");
   const [checkinFilter, setCheckinFilter] = useState("All");
   const [exported, setExported] = useState(false);
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -53,6 +54,19 @@ export default function DprReportsClient() {
         if (Array.isArray(data.missingDprSites)) setMissingSites(data.missingDprSites as MissingSiteItem[]);
       })
       .catch(() => {});
+
+    fetch("/api/ai/dpr-assist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "daily_summary" }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || cancelled) return;
+        setAiSummary(data.aiEnabled && data.summary ? String(data.summary) : null);
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
@@ -104,6 +118,17 @@ export default function DprReportsClient() {
 
   return (
     <div className="space-y-6">
+      {/* Optional AI Daily Summary for Managers (hidden when AI is switched off in Settings) */}
+      {aiSummary && (
+        <Card className="bg-cream p-5">
+          <div className="mb-1.5 flex items-center gap-2">
+            <Sparkles size={17} className="text-amber-dark" aria-hidden="true" />
+            <h2 className="text-[15px] font-extrabold text-ink">Daily Manager Summary (AI Draft)</h2>
+          </div>
+          <p className="text-[14px] leading-relaxed text-ink">{aiSummary}</p>
+        </Card>
+      )}
+
       {/* Sites with missing DPRs alert card */}
       <Card className="border-2 border-st-critical bg-white p-5">
         <div className="mb-3 flex items-center justify-between gap-2">

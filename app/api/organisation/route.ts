@@ -30,10 +30,10 @@ export async function GET() {
   }
 
   let logoSignedUrl: string | null = null;
-  if (org.logo_url && !String(org.logo_url).startsWith("http")) {
+  if (org.logo_path && !String(org.logo_path).startsWith("http")) {
     const { data: signed } = await supabase.storage
       .from("project-documents")
-      .createSignedUrl(org.logo_url, 900);
+      .createSignedUrl(org.logo_path, 900);
     logoSignedUrl = signed?.signedUrl ?? null;
   }
 
@@ -83,7 +83,7 @@ export async function PATCH(request: Request) {
     patch.critical_threshold_pct = Math.floor(body.critical_threshold_pct);
   }
   if (typeof body.default_geofence_radius_m === "number" && body.default_geofence_radius_m >= 25) {
-    patch.default_geofence_radius_m = Math.floor(body.default_geofence_radius_m);
+    patch.default_geofence_m = Math.floor(body.default_geofence_radius_m);
   }
   if (typeof body.ai_enabled === "boolean") {
     patch.ai_enabled = body.ai_enabled;
@@ -145,7 +145,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: upErr.message }, { status: 500 });
   }
 
-  const column = kind === "dpr_template" ? "dpr_template_url" : "logo_url";
+  const column = kind === "dpr_template" ? "dpr_template_path" : "logo_path";
   const { data: updated, error: dbErr } = await supabase
     .from("organisations")
     .update({ [column]: storagePath })

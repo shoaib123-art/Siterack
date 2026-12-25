@@ -72,7 +72,7 @@ export async function GET(request: Request) {
   const fromDate = fromDateObj.toISOString().slice(0, 10);
 
   const [orgRes, sitesRes, actsRes, progRes, dprsRes, dprRowsRes, noticesRes] = await Promise.all([
-    supabase.from("organisations").select("name, logo_url").eq("id", proj.org_id).maybeSingle(),
+    supabase.from("organisations").select("name, logo_path").eq("id", proj.org_id).maybeSingle(),
     supabase.from("sites").select("id, name").eq("project_id", projectId),
     supabase.from("activities").select("id, name, section, boq_qty, rate, planned_start, planned_finish, on_hold_reason").eq("project_id", projectId).eq("archived", false),
     supabase.from("progress_entries").select("activity_id, entry_date, qty").eq("project_id", projectId),
@@ -119,8 +119,8 @@ export async function GET(request: Request) {
 
   let logoBytes: Uint8Array | undefined;
   let logoMimeType: string | undefined;
-  if (orgRes.data?.logo_url && !String(orgRes.data.logo_url).startsWith("http")) {
-    const { data: blob } = await supabase.storage.from("project-documents").download(orgRes.data.logo_url);
+  if (orgRes.data?.logo_path && !String(orgRes.data.logo_path).startsWith("http")) {
+    const { data: blob } = await supabase.storage.from("project-documents").download(orgRes.data.logo_path);
     if (blob) {
       logoBytes = new Uint8Array(await blob.arrayBuffer());
       logoMimeType = blob.type;

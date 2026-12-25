@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { computeMilestoneStatus } from "@/lib/milestones";
-import { buildProjectNotifications } from "@/lib/notifications";
+import { buildProjectNotifications, type NotificationPrefs } from "@/lib/notifications";
 import { activityStatus, percentDone, plannedPercent } from "@/lib/status";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -21,9 +21,10 @@ export async function GET(request: Request) {
 
   const now = new Date();
   const todayIso = now.toISOString().slice(0, 10);
+  const yesterdayIso = new Date(now.getTime() - 86_400_000).toISOString();
   const currentHourMinutes = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
-  const [projRes, actRes, progRes, msRes, dprRes] = await Promise.all([
+  const [projRes, actRes, progRes, msRes, dprRes, noticesRes, docsRes, userRes] = await Promise.all([
     supabase.from("projects").select("id, org_id, dpr_deadline_time").eq("id", projectId).single(),
     supabase
       .from("activities")
@@ -34,11 +35,24 @@ export async function GET(request: Request) {
     supabase.from("milestones").select("id, title, due_date, linked_activity_ids").eq("project_id", projectId),
     supabase
       .from("dprs")
-      .select("id, status")
+      .select("id, report_no, status, checkin_ok")
       .eq("project_id", projectId)
       .eq("date", todayIso)
-      .eq("status", "submitted")
-      .limit(1),
+      .eq("status", "submitted"),
+    supabase
+      .from("notices")
+      .select("id, reference, text, deadline")
+      .eq("project_id", projectId)
+      .neq("status", "Closed")
+      .limit(5),
+    supabase
+      .from("documents")
+      .select("id, title, revision, category")
+      .eq("project_id", projectId)
+      .gte("created_at", yesterdayIso)
+      .order("created_at", { ascending: false })
+      .limit(3),
+    supabase.from("users").select("notification_prefs").eq("id", user.id).maybeSingle(),
   ]);
 
   if (projRes.error || !projRes.data) {
@@ -83,13 +97,35 @@ export async function GET(request: Request) {
     };
   });
 
+  const submittedToday = (dprRes.data ?? []).map((d) => ({
+    id: d.id,
+    reportNo: d.report_no,
+    awayFromSite: d.checkin_ok === false,
+  }));
+
+  const deadlineStr = String(projRes.data.dpr_deadline_time || "17:00").slice(0, 5);
+
   const notifications = buildProjectNotifications({
     todayIso,
     currentHourMinutes,
-    dprDeadlineTime: projRes.data.dpr_deadline_time || "17:00",
-    hasSubmittedDprToday: (dprRes.data ?? []).length > 0,
+    dprDeadlineTime: deadlineStr,
+    hasSubmittedDprToday: submittedToday.length > 0,
+    submittedDprsToday: submittedToday,
     milestones: evaluatedMilestones,
     activities: evaluatedActivities,
+    openNotices: (noticesRes.data ?? []).map((n) => ({
+      id: n.id,
+      reference: n.reference || "Notice",
+      text: n.text,
+      deadline: n.deadline,
+    })),
+    recentDocs: (docsRes.data ?? []).map((d) => ({
+      id: d.id,
+      title: d.title,
+      revision: d.revision || "Rev 1",
+      category: d.category,
+    })),
+    prefs: (userRes.data?.notification_prefs as Partial<NotificationPrefs> | undefined) ?? undefined,
   });
 
   return NextResponse.json({ notifications });

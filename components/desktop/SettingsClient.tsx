@@ -1,11 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { Upload } from "lucide-react";
+import { Bell, Sparkles, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useProject } from "@/components/providers/ProjectProvider";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { DEFAULT_NOTIFICATION_PREFS, type NotificationPrefs } from "@/lib/notifications";
 
 export default function SettingsClient() {
   const { user } = useProject();
@@ -14,6 +15,8 @@ export default function SettingsClient() {
   const [delayedPts, setDelayedPts] = useState(10);
   const [criticalPts, setCriticalPts] = useState(20);
   const [geofenceM, setGeofenceM] = useState(100);
+  const [aiEnabled, setAiEnabled] = useState(true);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
   const [dprTemplate, setDprTemplate] = useState("Armaco-DPR-Company-Format.pdf");
   const [saved, setSaved] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -31,12 +34,21 @@ export default function SettingsClient() {
         setOrgName(o.name ?? "");
         setDelayedPts(Number(o.delay_threshold_pct ?? 10));
         setCriticalPts(Number(o.critical_threshold_pct ?? 20));
-        setGeofenceM(Number(o.default_geofence_radius_m ?? 100));
-        if (o.dpr_template_url) {
-          const parts = String(o.dpr_template_url).split("/");
+        setGeofenceM(Number(o.default_geofence_m ?? 100));
+        setAiEnabled(o.ai_enabled !== false);
+        if (o.dpr_template_path) {
+          const parts = String(o.dpr_template_path).split("/");
           setDprTemplate(parts[parts.length - 1] || "DPR-Template.pdf");
         }
         if (data.logoSignedUrl) setLogoSrc(data.logoSignedUrl);
+      })
+      .catch(() => {});
+
+    fetch("/api/notifications/preferences", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.prefs || cancelled) return;
+        setNotifPrefs(data.prefs as NotificationPrefs);
       })
       .catch(() => {});
     return () => {
@@ -56,6 +68,7 @@ export default function SettingsClient() {
           delay_threshold_pct: delayedPts,
           critical_threshold_pct: criticalPts,
           default_geofence_radius_m: geofenceM,
+          ai_enabled: aiEnabled,
         }),
       });
       if (!res.ok) {
@@ -63,6 +76,11 @@ export default function SettingsClient() {
         setStatusMsg(err.error ?? "Could not save settings.");
         return;
       }
+      await fetch("/api/notifications/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(notifPrefs),
+      });
     }
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
@@ -211,6 +229,58 @@ export default function SettingsClient() {
               className="min-h-12 w-full rounded-2xl bg-grey-soft px-4 text-[15px] font-extrabold text-ink"
             />
           </label>
+
+          {/* Optional AI switch per organisation (SPEC S15) */}
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-cream p-3.5">
+            <div className="flex items-start gap-2.5">
+              <Sparkles size={18} className="mt-0.5 shrink-0 text-amber-dark" aria-hidden="true" />
+              <div>
+                <p className="text-[14px] font-bold text-ink">Optional AI Features</p>
+                <p className="text-[12px] text-muted">
+                  DPR text clean-up &amp; daily manager summary (logged, never changes numbers).
+                </p>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={aiEnabled}
+              onChange={(e) => setAiEnabled(e.target.checked)}
+              className="h-5 w-5 accent-ink"
+            />
+          </label>
+
+          {/* Per-user notification switches (SPEC S15) */}
+          <div className="rounded-2xl bg-cream p-3.5">
+            <div className="mb-2 flex items-center gap-2">
+              <Bell size={16} className="text-ink" aria-hidden="true" />
+              <p className="text-[14px] font-bold text-ink">My Notification Switches</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[12px] font-bold text-ink">
+              {(
+                [
+                  ["missing_dpr", "Missing DPR"],
+                  ["dpr_submitted", "DPR submitted"],
+                  ["dpr_away", "Away from site"],
+                  ["overdue_milestone", "Overdue milestone"],
+                  ["delayed_activity", "Delayed / Critical"],
+                  ["notice_alert", "Notices"],
+                  ["doc_revision", "New doc revision"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs[key]}
+                    onChange={(e) =>
+                      setNotifPrefs((prev) => ({ ...prev, [key]: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-ink"
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
         </div>
 
         <Button type="submit" className="w-full">
