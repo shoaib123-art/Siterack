@@ -43,6 +43,8 @@ export interface DprPdfNotice {
 
 export interface DprPdfInput {
   organisationName: string;
+  logoBytes?: Uint8Array;
+  logoMimeType?: string;
   projectName: string;
   projectCode?: string;
   employer?: string;
@@ -241,15 +243,36 @@ export async function generateDprPdf(input: DprPdfInput): Promise<Uint8Array> {
     color: C_AMBER,
   });
 
+  let titleOffsetX = MARGIN + 12;
+  if (input.logoBytes && input.logoBytes.length > 0) {
+    try {
+      const isPng = input.logoMimeType?.includes("png") || (input.logoBytes[0] === 0x89 && input.logoBytes[1] === 0x50);
+      const logoImg = isPng ? await pdfDoc.embedPng(input.logoBytes) : await pdfDoc.embedJpg(input.logoBytes);
+      const maxLogo = 36;
+      const sc = Math.min(maxLogo / logoImg.width, maxLogo / logoImg.height);
+      const lw = logoImg.width * sc;
+      const lh = logoImg.height * sc;
+      page.drawImage(logoImg, {
+        x: MARGIN + 10,
+        y: y - headerH + (headerH - lh) / 2 + 1,
+        width: lw,
+        height: lh,
+      });
+      titleOffsetX = MARGIN + 18 + lw;
+    } catch {
+      // Ignore corrupt logo image
+    }
+  }
+
   page.drawText(clean(input.consultant || input.organisationName || "CONSULTANT SUPERVISION").toUpperCase(), {
-    x: MARGIN + 12,
+    x: titleOffsetX,
     y: y - 19,
     size: 8.5,
     font: fontBold,
     color: C_AMBER,
   });
   page.drawText("DAILY PROGRESS REPORT (DPR)", {
-    x: MARGIN + 12,
+    x: titleOffsetX,
     y: y - 37,
     size: 15,
     font: fontBold,

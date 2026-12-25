@@ -1,7 +1,8 @@
 "use client";
 
 import { Plus, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -9,9 +10,22 @@ import EmptyState from "@/components/ui/EmptyState";
 import Tag from "@/components/ui/Tag";
 import { initialTeam, type TeamMember } from "@/data/mock";
 
-type ManagedMember = TeamMember & { disabled?: boolean; site: string };
+type ManagedMember = TeamMember & { disabled?: boolean; site: string; isDbUser?: boolean };
+
+function dbRoleToLabel(r: string): TeamMember["role"] {
+  if (r === "admin") return "Admin / PM";
+  if (r === "viewer") return "Viewer";
+  return "Consultant (RE)";
+}
+
+function labelToDbRole(r: TeamMember["role"]): "admin" | "consultant" | "viewer" {
+  if (r === "Admin / PM") return "admin";
+  if (r === "Viewer") return "viewer";
+  return "consultant";
+}
 
 export default function TeamClient() {
+  const { user, activeProjectId } = useProject();
   const [members, setMembers] = useState<ManagedMember[]>(() =>
     initialTeam.map((m, i) => ({
       ...m,
@@ -23,24 +37,101 @@ export default function TeamClient() {
   const [toast, setToast] = useState("");
   const [memberToToggle, setMemberToToggle] = useState<ManagedMember | null>(null);
 
-  function handleInvite(e: React.FormEvent) {
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    fetch("/api/organisation/team", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || cancelled) return;
+        const dbUsers: ManagedMember[] = (data.users ?? []).map(
+          (u: { id: string; name?: string; email: string; role: string; phone?: string; disabled?: boolean }) => ({
+            id: u.id,
+            name: u.name || u.email.split("@")[0],
+            role: dbRoleToLabel(u.role),
+            organisation: u.email,
+            phone: u.phone || "No phone set",
+            duties: u.role === "admin" ? "Organisation Admin" : "Project supervision",
+            site: "Organisation member",
+            disabled: Boolean(u.disabled),
+            isDbUser: true,
+          }),
+        );
+        const pendingInvites: ManagedMember[] = (data.invitations ?? []).map(
+          (inv: { id: string; email: string; role: string }) => ({
+            id: inv.id,
+            name: inv.email.split("@")[0],
+            role: dbRoleToLabel(inv.role),
+            organisation: inv.email,
+            phone: "Pending sign-up",
+            duties: "Invited via email (pending acceptance)",
+            site: "Invited",
+            disabled: false,
+            isDbUser: false,
+          }),
+        );
+        setMembers([...dbUsers, ...pendingInvites]);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
+    if (user) {
+      const res = await fetch("/api/organisation/team", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: inviteEmail.trim(),
+          role: labelToDbRole(inviteRole),
+          projectId: activeProjectId ?? undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast(json.error ?? "Could not send invitation.");
+        return;
+      }
+    }
     setMembers((prev) => [
       ...prev,
       {
         id: `tm-${Date.now()}`,
         name: inviteEmail.split("@")[0],
         role: inviteRole,
-        organisation: "National Engineering Corp.",
-        phone: "+92 300 0000000",
+        organisation: inviteEmail.trim(),
+        phone: "Pending sign-up",
         duties: "Invited via email (pending acceptance)",
-        site: "Site 12 · Nowshera",
+        site: "Invited",
       },
     ]);
-    setToast(`Invitation sent to ${inviteEmail.trim()} (mock mode).`);
+    setToast(`Invitation recorded for ${inviteEmail.trim()}.`);
     setInviteEmail("");
-    setTimeout(() => setToast(""), 3000);
+    setTimeout(() => setToast(""), 3500);
+  }
+
+  async function updateMember(m: ManagedMember, patch: { role?: TeamMember["role"]; disabled?: boolean }) {
+    if (user && m.isDbUser) {
+      const res = await fetch("/api/organisation/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: m.id,
+          role: patch.role ? labelToDbRole(patch.role) : undefined,
+          disabled: patch.disabled,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setToast(err.error ?? "Could not update user.");
+        return;
+      }
+    }
+    setMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...patch } : x)));
   }
 
   return (
@@ -108,11 +199,7 @@ export default function TeamClient() {
                       aria-label={`Role for ${m.name}`}
                       value={m.role}
                       onChange={(e) =>
-                        setMembers((prev) =>
-                          prev.map((x) =>
-                            x.id === m.id ? { ...x, role: e.target.value as TeamMember["role"] } : x,
-                          ),
-                        )
+                        void updateMember(m, { role: e.target.value as TeamMember["role"] })
                       }
                       className="min-h-10 rounded-full bg-grey-soft px-3 text-[13px] font-bold text-ink"
                     >
@@ -136,9 +223,7 @@ export default function TeamClient() {
                         if (!m.disabled) {
                           setMemberToToggle(m);
                         } else {
-                          setMembers((prev) =>
-                            prev.map((x) => (x.id === m.id ? { ...x, disabled: false } : x)),
-                          );
+                          void updateMember(m, { disabled: false });
                         }
                       }}
                       className="min-h-10 rounded-full bg-grey-soft px-4 text-[13px] font-bold text-ink"
@@ -166,9 +251,7 @@ export default function TeamClient() {
         onCancel={() => setMemberToToggle(null)}
         onConfirm={() => {
           if (!memberToToggle) return;
-          setMembers((prev) =>
-            prev.map((x) => (x.id === memberToToggle.id ? { ...x, disabled: true } : x)),
-          );
+          void updateMember(memberToToggle, { disabled: true });
           setMemberToToggle(null);
         }}
       />

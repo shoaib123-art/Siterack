@@ -320,7 +320,7 @@ export async function POST(request: Request) {
 
     // Gather full data for DPR PDF (company format, SPEC S5.4 & B9)
     const [orgRes, siteRes, actsRes, progRes, dbPhotosRes, userProfileRes] = await Promise.all([
-      supabase.from("organisations").select("name").eq("id", proj.org_id).maybeSingle(),
+      supabase.from("organisations").select("name, logo_url").eq("id", proj.org_id).maybeSingle(),
       body.siteId
         ? supabase.from("sites").select("name, district").eq("id", body.siteId).maybeSingle()
         : supabase.from("sites").select("name, district").eq("project_id", proj.id).limit(1).maybeSingle(),
@@ -364,8 +364,22 @@ export async function POST(request: Request) {
       });
     }
 
+    let logoBytes: Uint8Array | undefined;
+    let logoMimeType: string | undefined;
+    if (orgRes.data?.logo_url && !String(orgRes.data.logo_url).startsWith("http")) {
+      const { data: logoBlob } = await supabase.storage
+        .from("project-documents")
+        .download(orgRes.data.logo_url);
+      if (logoBlob) {
+        logoBytes = new Uint8Array(await logoBlob.arrayBuffer());
+        logoMimeType = logoBlob.type;
+      }
+    }
+
     const pdfBytes = await generateDprPdf({
       organisationName: orgRes.data?.name || "SiteTrack Consultant",
+      logoBytes,
+      logoMimeType,
       projectName: proj.name,
       projectCode: proj.code || undefined,
       employer: proj.employer || undefined,

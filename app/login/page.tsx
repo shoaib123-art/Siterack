@@ -43,7 +43,7 @@ export default function LoginPage() {
         if (signUpErr) {
           setError(signUpErr.message);
         } else if (data.session) {
-          router.push("/");
+          router.push("/onboarding");
           router.refresh();
         } else {
           setNotice(
