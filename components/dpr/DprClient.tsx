@@ -5,12 +5,12 @@ import {
   CheckCircle2,
   Copy,
   Lock,
-  MapPin,
   Plus,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import CheckInBanner, { type CheckInPayload } from "@/components/dpr/CheckInBanner";
 import SignaturePad from "@/components/dpr/SignaturePad";
 import { useProject } from "@/components/providers/ProjectProvider";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -52,6 +52,16 @@ export default function DprClient() {
   const { user, activeProjectId } = useProject();
   const [dprId, setDprId] = useState<string | undefined>(undefined);
   const [siteId, setSiteId] = useState<string | null>(null);
+  const [siteGeo, setSiteGeo] = useState({ lat: 34.0151, lng: 71.9747, radiusM: 100 });
+  const [checkInData, setCheckInData] = useState<CheckInPayload>({
+    checkinTime: new Date().toISOString(),
+    checkinLat: null,
+    checkinLng: null,
+    checkinOk: true,
+    awayReason: "",
+    locationFlag: null,
+  });
+  const [awayReason, setAwayReason] = useState("");
   const [headerInfo, setHeaderInfo] = useState({
     projectName: project.name,
     siteName: `${project.site} · ${project.district}`,
@@ -118,6 +128,13 @@ export default function DprClient() {
           reportDate: data.todayIso ?? project.reportDate,
         });
         setSiteId(data.site?.id ?? null);
+        if (data.site?.lat && data.site?.lng) {
+          setSiteGeo({
+            lat: Number(data.site.lat),
+            lng: Number(data.site.lng),
+            radiusM: Number(data.site.geofence_radius_m ?? 100),
+          });
+        }
 
         const acts = (data.activities ?? []).map(
           (a: { id: string; name: string; section: string; unit: string; boq_qty: number; done: number }) => ({
@@ -403,6 +420,12 @@ export default function DprClient() {
         stoppedReason,
         tomorrowPlan: tomorrowNote,
         status: targetStatus,
+        checkinTime: checkInData.checkinTime,
+        checkinLat: checkInData.checkinLat,
+        checkinLng: checkInData.checkinLng,
+        checkinOk: checkInData.checkinOk,
+        awayReason: awayReason.trim() || null,
+        locationFlag: checkInData.locationFlag,
         rows: rows.map((r) => ({
           activityId: r.activityId,
           skilled: r.skilled,
@@ -534,6 +557,10 @@ export default function DprClient() {
       showToast("Please enter a reason why site work is stopped.");
       return;
     }
+    if (!checkInData.checkinOk && !awayReason.trim()) {
+      showToast("You are outside the site geofence — please enter a reason before submitting.");
+      return;
+    }
     if (user && activeProjectId) {
       setSubmitting(true);
       try {
@@ -583,14 +610,16 @@ export default function DprClient() {
         }
       />
 
-      {/* Step 0 – Check-in banner (static for Phase 1) */}
-      <div
-        role="status"
-        className="mb-4 flex items-center gap-2.5 rounded-full bg-st-completed px-4 py-3 text-[14px] font-bold text-ink"
-      >
-        <MapPin size={19} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
-        <span>Checked in 08:42 · inside site geofence</span>
-      </div>
+      {/* Step 0 – Live Geofenced Check-in Banner (SPEC S5.4 Step 0 & B8) */}
+      <CheckInBanner
+        siteLat={siteGeo.lat}
+        siteLng={siteGeo.lng}
+        radiusM={siteGeo.radiusM}
+        locked={locked}
+        awayReason={awayReason}
+        onAwayReasonChange={setAwayReason}
+        onCheckInResult={setCheckInData}
+      />
 
       <UndoToast
         message={toast}
