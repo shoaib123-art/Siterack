@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { createClient, hasSupabaseConfig } from "@/lib/supabase/client";
 
 export type AuthProfile = {
   id: string;
@@ -75,6 +75,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
+    if (!hasSupabaseConfig()) {
+      setLoading(false);
+      return;
+    }
     try {
       const supabase = createClient();
       const {
@@ -119,6 +123,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!hasSupabaseConfig()) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const supabase = createClient();
     const run = async () => {
