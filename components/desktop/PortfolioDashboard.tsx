@@ -2,7 +2,8 @@
 
 import { ArrowUpRight, Info, MapPin } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import HatchedProgressBar from "@/components/ui/HatchedProgressBar";
@@ -84,22 +85,40 @@ function SegmentedGauge({ pct }: { pct: number }) {
 }
 
 export default function PortfolioDashboard() {
+  const { user } = useProject();
+  const [projectsList, setProjectsList] = useState<PortfolioProject[]>(portfolioProjects);
   const [districtFilter, setDistrictFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState<"All" | Status>("All");
   const [selectedSite, setSelectedSite] = useState<PortfolioProject>(portfolioProjects[0]);
   const [activeMonthIdx, setActiveMonthIdx] = useState(6); // Jul highlighted by default
 
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    fetch("/api/dashboard/portfolio", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || cancelled || !Array.isArray(data.portfolioProjects) || data.portfolioProjects.length === 0) return;
+        setProjectsList(data.portfolioProjects as PortfolioProject[]);
+        setSelectedSite(data.portfolioProjects[0] as PortfolioProject);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
   const kpis = useMemo(() => {
-    const projectsCount = portfolioProjects.length;
-    const totalSites = portfolioProjects.reduce((s, p) => s + p.sitesCount, 0);
+    const projectsCount = projectsList.length;
+    const totalSites = projectsList.reduce((s, p) => s + p.sitesCount, 0);
     const avgProgress =
-      portfolioProjects.reduce((s, p) => s + p.progressPct, 0) / projectsCount;
-    const delayedSites = portfolioProjects
+      projectsList.reduce((s, p) => s + p.progressPct, 0) / Math.max(1, projectsCount);
+    const delayedSites = projectsList
       .filter((p) => p.status === "delayed" || p.status === "critical")
       .reduce((s, p) => s + p.sitesCount, 0);
-    const dprsToday = portfolioProjects.reduce((s, p) => s + p.dprsToday, 0);
-    const dprsExpected = portfolioProjects.reduce((s, p) => s + p.dprsExpected, 0);
-    const openNotices = portfolioProjects.reduce((s, p) => s + p.openNotices, 0);
+    const dprsToday = projectsList.reduce((s, p) => s + p.dprsToday, 0);
+    const dprsExpected = projectsList.reduce((s, p) => s + p.dprsExpected, 0);
+    const openNotices = projectsList.reduce((s, p) => s + p.openNotices, 0);
     return {
       projectsCount,
       totalSites,
@@ -110,15 +129,15 @@ export default function PortfolioDashboard() {
       dprPct: (dprsToday / Math.max(1, dprsExpected)) * 100,
       openNotices,
     };
-  }, []);
+  }, [projectsList]);
 
   const filteredProjects = useMemo(() => {
-    return portfolioProjects.filter((p) => {
+    return projectsList.filter((p) => {
       const okDist = districtFilter === "All" || p.district === districtFilter;
       const okStatus = statusFilter === "All" || p.status === statusFilter;
       return okDist && okStatus;
     });
-  }, [districtFilter, statusFilter]);
+  }, [projectsList, districtFilter, statusFilter]);
 
   const activeMonth = monthlyPortfolioTrend[activeMonthIdx];
 

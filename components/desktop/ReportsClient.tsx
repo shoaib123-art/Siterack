@@ -2,6 +2,7 @@
 
 import { Download, FileSpreadsheet, FileText } from "lucide-react";
 import { useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import IconTile from "@/components/ui/IconTile";
@@ -29,15 +30,30 @@ const REPORT_CARDS = [
     id: "register",
     title: "Document Register",
     desc: "Complete register of all 11 document categories with revision numbers and upload dates.",
-    formats: ["Excel (.xlsx)", "PDF"],
+    formats: ["Excel (.xlsx)"],
   },
 ];
 
 export default function ReportsClient() {
+  const { user, activeProjectId } = useProject();
   const [toast, setToast] = useState("");
 
-  function handleExport(title: string, format: string) {
-    setToast(`Prepared ${title} (${format}) — mock export.`);
+  function handleExport(id: string, title: string, formatLabel: string) {
+    if (!user || !activeProjectId) {
+      setToast(`Sign in to download live ${title} (${formatLabel}).`);
+      setTimeout(() => setToast(""), 3500);
+      return;
+    }
+
+    const fmt = formatLabel.includes("Excel") ? "xlsx" : "pdf";
+    const pid = encodeURIComponent(activeProjectId);
+    const url =
+      id === "tracking"
+        ? `/api/progress/export?projectId=${pid}&format=${fmt}`
+        : `/api/reports/compiled?projectId=${pid}&period=${encodeURIComponent(id)}&format=${fmt}`;
+
+    window.open(url, "_blank");
+    setToast(`Downloading ${title} (${formatLabel})…`);
     setTimeout(() => setToast(""), 3000);
   }
 
@@ -63,7 +79,7 @@ export default function ReportsClient() {
                 <Button
                   key={fmt}
                   variant={idx === 0 ? "primary" : "soft"}
-                  onClick={() => handleExport(r.title, fmt)}
+                  onClick={() => handleExport(r.id, r.title, fmt)}
                   className="min-h-11 px-4 text-[13px]"
                 >
                   <Download size={15} aria-hidden="true" />

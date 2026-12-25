@@ -2,25 +2,105 @@
 
 import { AlertTriangle, Download, FileText } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useProject } from "@/components/providers/ProjectProvider";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Tag from "@/components/ui/Tag";
 import { dprReportsList, missingDprSites } from "@/data/mock";
 
+type DprRowItem = {
+  id: string;
+  reportNo: string;
+  date: string;
+  site: string;
+  district: string;
+  project: string;
+  author: string;
+  checkin: "Inside geofence" | "Away from site";
+  siteStatus: "Working" | "Partly working" | "Stopped";
+  skilled: number;
+  unskilled: number;
+  docId?: string;
+  hasPdf?: boolean;
+};
+
+type MissingSiteItem = {
+  id: string;
+  site: string;
+  project: string;
+  inspector: string;
+  lastDpr: string;
+};
+
 export default function DprReportsClient() {
+  const { user } = useProject();
+  const [reports, setReports] = useState<DprRowItem[]>(dprReportsList);
+  const [missingSites, setMissingSites] = useState<MissingSiteItem[]>(missingDprSites);
   const [district, setDistrict] = useState("All");
   const [checkinFilter, setCheckinFilter] = useState("All");
   const [exported, setExported] = useState(false);
 
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    fetch("/api/dashboard/portfolio", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || cancelled) return;
+        if (Array.isArray(data.dprReports)) setReports(data.dprReports as DprRowItem[]);
+        if (Array.isArray(data.missingDprSites)) setMissingSites(data.missingDprSites as MissingSiteItem[]);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const districts = useMemo(
+    () => ["All", ...new Set(reports.map((d) => d.district).filter(Boolean))],
+    [reports],
+  );
+
   const filtered = useMemo(() => {
-    return dprReportsList.filter((d) => {
+    return reports.filter((d) => {
       const okDist = district === "All" || d.district === district;
       const okCheck = checkinFilter === "All" || d.checkin === checkinFilter;
       return okDist && okCheck;
     });
-  }, [district, checkinFilter]);
+  }, [reports, district, checkinFilter]);
+
+  function handleExportCsv() {
+    const header = ["Date", "Report No", "Site", "Project", "Author", "Check-in", "Status", "Skilled", "Unskilled"];
+    const csvLines = [
+      header.join(","),
+      ...filtered.map((d) =>
+        [d.date, d.reportNo, d.site, d.project, d.author, d.checkin, d.siteStatus, d.skilled, d.unskilled]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(","),
+      ),
+    ];
+    const blob = new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `SiteTrack-DPR-Reports-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setExported(true);
+    setTimeout(() => setExported(false), 3000);
+  }
+
+  async function openDprPdf(d: DprRowItem) {
+    if (user && d.hasPdf) {
+      const res = await fetch(`/api/dprs/${encodeURIComponent(d.id)}/pdf`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { signedUrl?: string };
+        if (json.signedUrl) window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+      }
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -33,23 +113,27 @@ export default function DprReportsClient() {
             </span>
             <div>
               <h2 className="text-[17px] font-extrabold text-ink">
-                Sites with Missing DPRs Today ({missingDprSites.length})
+                Sites with Missing DPRs Today ({missingSites.length})
               </h2>
               <p className="text-[13px] text-muted">Deadline 5:00 pm · follow up with assigned inspector</p>
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          {missingDprSites.map((m) => (
-            <div key={m.id} className="rounded-2xl bg-cream p-3.5">
-              <p className="font-bold text-ink">{m.site}</p>
-              <p className="text-[12px] text-muted">{m.project}</p>
-              <p className="mt-1.5 text-[12px] font-bold text-deep-2">
-                Inspector: {m.inspector} · Last DPR {m.lastDpr}
-              </p>
-            </div>
-          ))}
-        </div>
+        {missingSites.length === 0 ? (
+          <p className="text-[14px] font-bold text-ink">All active sites have submitted today’s DPR.</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {missingSites.map((m) => (
+              <div key={m.id} className="rounded-2xl bg-cream p-3.5">
+                <p className="font-bold text-ink">{m.site}</p>
+                <p className="text-[12px] text-muted">{m.project}</p>
+                <p className="mt-1.5 text-[12px] font-bold text-deep-2">
+                  Inspector: {m.inspector} · Last DPR {m.lastDpr}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       {/* DPR Reports Table */}
@@ -63,9 +147,11 @@ export default function DprReportsClient() {
               onChange={(e) => setDistrict(e.target.value)}
               className="min-h-11 rounded-full bg-grey-soft px-4 text-[13px] font-bold text-ink"
             >
-              <option value="All">All districts</option>
-              <option value="Nowshera">Nowshera</option>
-              <option value="Peshawar">Peshawar</option>
+              {districts.map((dist) => (
+                <option key={dist} value={dist}>
+                  {dist === "All" ? "All districts" : dist}
+                </option>
+              ))}
             </select>
             <select
               aria-label="Filter by check-in result"
@@ -77,13 +163,7 @@ export default function DprReportsClient() {
               <option value="Inside geofence">Inside geofence</option>
               <option value="Away from site">Away from site</option>
             </select>
-            <Button
-              onClick={() => {
-                setExported(true);
-                setTimeout(() => setExported(false), 3000);
-              }}
-              className="min-h-11 px-4 text-[13px]"
-            >
+            <Button onClick={handleExportCsv} className="min-h-11 px-4 text-[13px]">
               <Download size={15} aria-hidden="true" />
               {exported ? "Exported CSV ✓" : "Export table"}
             </Button>
@@ -137,13 +217,24 @@ export default function DprReportsClient() {
                   <td className="px-4 py-3.5 text-right font-extrabold text-ink">{d.skilled}</td>
                   <td className="px-4 py-3.5 text-right font-extrabold text-ink">{d.unskilled}</td>
                   <td className="py-3.5 pl-4 text-right">
-                    <Link
-                      href={`/project-data/${d.docId}`}
-                      className="inline-flex min-h-10 items-center gap-1 rounded-full bg-sand px-3 text-[12px] font-bold text-ink"
-                    >
-                      <FileText size={13} aria-hidden="true" />
-                      PDF
-                    </Link>
+                    {user && d.hasPdf ? (
+                      <button
+                        type="button"
+                        onClick={() => void openDprPdf(d)}
+                        className="inline-flex min-h-10 items-center gap-1 rounded-full bg-sand px-3 text-[12px] font-bold text-ink"
+                      >
+                        <FileText size={13} aria-hidden="true" />
+                        PDF
+                      </button>
+                    ) : (
+                      <Link
+                        href={d.docId ? `/project-data/${d.docId}` : "/project-data"}
+                        className="inline-flex min-h-10 items-center gap-1 rounded-full bg-sand px-3 text-[12px] font-bold text-ink"
+                      >
+                        <FileText size={13} aria-hidden="true" />
+                        PDF
+                      </Link>
+                    )}
                   </td>
                 </tr>
               ))}
